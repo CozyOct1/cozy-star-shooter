@@ -1,0 +1,363 @@
+extends Node2D
+## 主场景：标题画面、波次刷怪、Boss 调度、道具掉落、飘分、震屏、暂停、结算。
+
+const EnemyScene: PackedScene = preload("res://scenes/enemy.tscn")
+const BossScene: PackedScene = preload("res://scenes/boss.tscn")
+const ExplosionScene: PackedScene = preload("res://scenes/explosion.tscn")
+const PickupScene: PackedScene = preload("res://scenes/pickup.tscn")
+const ScorePopupScene: PackedScene = preload("res://scenes/score_popup.tscn")
+
+## 波次：每波敌机数量与间隔；波间 3 秒喘息
+const WAVES: Array = [
+	{"count": 6, "interval": 0.9},
+	{"count": 9, "interval": 0.75},
+	{"count": 12, "interval": 0.6},
+	{"count": 16, "interval": 0.5},
+]
+const WAVE_REST_SEC: float = 3.0
+const BOSS_EVERY_N_WAVES: int = 3
+
+const PICKUP_DROP_CHANCE: float = 0.12
+const PICKUP_TYPES: Array[Variant] = [&"spread", &"shield", &"heal"]
+
+var _score: int = 0
+var _wave_index: int = 0
+var _wave_spawn_left: int = 0
+var _wave_spawn_timer: float = 0.0
+var _rest_timer: float = 1.0  # 开局先歇 1 秒
+var _state: int = State.TITLE
+var _boss_active: bool = false
+var _waves_since_boss: int = 0
+var _shake_strength: float = 0.0
+var _boss_round: int = 0
+var _combo: int = 0
+var _muted: bool = false
+var _muted_before_pause: bool = false
+var _rng := RandomNumberGenerator.new()
+
+enum State { TITLE, PLAYING, GAME_OVER }
+
+@onready var _player: Player = $Player
+@onready var _bullets: Node2D = $Bullets
+@onready var _enemies: Node2D = $Enemies
+@onready var _enemy_bullets: Node2D = $EnemyBullets
+@onready var _effects: Node2D = $Effects
+@onready var _camera: Camera2D = $Camera
+@onready var _score_label: Label = %ScoreLabel
+@onready var _hp_label: Label = %HPLabel
+@onready var _high_label: Label = %HighLabel
+@onready var _pause_label: Label = %PauseLabel
+@onready var _wave_label: Label = %WaveLabel
+@onready var _combo_label: Label = %ComboLabel
+@onready var _buff_label: Label = %BuffLabel
+@onready var _low_hp_rect: ColorRect = %LowHPRect
+@onready var _boss_bar: ProgressBar = %BossBar
+@onready var _boss_bar_label: Label = %BossBarLabel
+@onready var _title_panel: Control = %TitlePanel
+@onready var _game_over_panel: Control = %GameOverPanel
+@onready var _final_score_label: Label = %FinalScoreLabel
+@onready var _new_record_label: Label = %NewRecordLabel
+
+
+func _ready() -> void:
+	_rng.randomize()
+	_player.fired.connect(_on_player_fired)
+	_player.died.connect(_on_player_died)
+	_player.health_changed.connect(_on_player_health_changed)
+	_player.buff_changed.connect(_on_buff_changed)
+	$PauseHandler.process_mode = Node.PROCESS_MODE_ALWAYS
+	$PauseHandler.pause_toggled.connect(_on_pause_input)
+	$PauseHandler.mute_toggled.connect(_on_mute_input)
+	$PauseHandler.any_key.connect(_on_any_key)
+	$PauseHandler.window_focus_changed.connect(_on_window_focus_changed)
+	# 标题状态：暂停游戏世界，隐藏 HUD
+	get_tree().paused = true
+	_player.visible = false
+	_player.process_mode = Node.PROCESS_MODE_DISABLED
+	_title_panel.visible = true
+	_game_over_panel.visible = false
+	_pause_label.visible = false
+	_boss_bar.visible = false
+	_boss_bar_label.visible = false
+	_score_label.visible = false
+	_hp_label.visible = false
+	_wave_label.visible = false
+	_high_label.text = "最高分 %d" % GameState.high_score
+	_high_label.visible = GameState.high_score > 0
+	$UI/TitlePanel/Center/Box/HighScore.text = \
+		"最高分 %d" % GameState.high_score if GameState.high_score > 0 else "首次挑战"
+
+
+## 标题画面按任意键开始 / 结算后 R 重开（走 Main 自身，PLAYING 时才有输入）
+func _unhandled_input(event: InputEvent) -> void:
+	if _state == State.GAME_OVER and event.is_action_pressed(&"restart"):
+		get_tree().paused = false
+		get_tree().reload_current_scene()
+
+
+## 标题的任意键开始：由 PauseHandler（ALWAYS）转发，标题态游戏世界是暂停的
+func _on_any_key(event: InputEvent) -> void:
+	if _state != State.TITLE:
+		return
+	if (event is InputEventKey and event.pressed and not event.echo) \
+			or (event is InputEventMouseButton and event.pressed):
+		_start_game()
+
+
+func _start_game() -> void:
+	_state = State.PLAYING
+	get_tree().paused = false
+	_player.visible = true
+	_player.process_mode = Node.PROCESS_MODE_INHERIT
+	_player.heal_full()
+	_title_panel.visible = false
+	_score_label.visible = true
+	_hp_label.visible = true
+	_wave_label.visible = true
+	Sfx.play(&"start")
+
+
+func _process(delta: float) -> void:
+	if _state != State.PLAYING:
+		return
+
+	# 低血警报脉动
+	if _player.hp == 1:
+		var pulse := 0.22 + 0.13 * sin(Time.get_ticks_msec() / 180.0)
+		_low_hp_rect.color = Color(1.0, 0.1, 0.15, pulse)
+		if int(Time.get_ticks_msec() / 900.0) % 2 == 0 and _low_hp_rect.get_meta(&"beat", false) == false:
+			_low_hp_rect.set_meta(&"beat", true)
+			Sfx.play(&"boss_warn", 0.1)
+		elif int(Time.get_ticks_msec() / 900.0) % 2 == 1:
+			_low_hp_rect.set_meta(&"beat", false)
+	else:
+		_low_hp_rect.color = Color(1.0, 0.1, 0.15, 0.0)
+
+	# Boss 存在时不刷小怪，波次暂停
+	if _boss_active:
+		return
+
+	if _wave_spawn_left > 0:
+		_wave_spawn_timer -= delta
+		if _wave_spawn_timer <= 0.0:
+			_wave_spawn_timer = _current_wave()["interval"]
+			_wave_spawn_left -= 1
+			_spawn_enemy()
+			if _wave_spawn_left == 0:
+				_rest_timer = WAVE_REST_SEC  # 本波刷完，进入喘息
+	elif _rest_timer > 0.0:
+		_rest_timer -= delta
+		if _rest_timer <= 0.0:
+			_begin_next_wave()
+
+
+	if _shake_strength > 0.0:
+		_shake_strength = maxf(_shake_strength - delta * 30.0, 0.0)
+		_camera.offset = Vector2(
+			_rng.randf_range(-_shake_strength, _shake_strength),
+			_rng.randf_range(-_shake_strength, _shake_strength))
+	else:
+		_camera.offset = Vector2.ZERO
+
+
+func _current_wave() -> Dictionary:
+	return WAVES[mini(_wave_index, WAVES.size() - 1)]
+
+
+func _begin_next_wave() -> void:
+	_wave_index += 1
+	_waves_since_boss += 1
+	_wave_label.text = "WAVE %d" % _wave_index
+	# 每 3 波一个 Boss
+	if _waves_since_boss >= BOSS_EVERY_N_WAVES:
+		_waves_since_boss = 0
+		_spawn_boss()
+		return
+	_wave_spawn_left = _current_wave()["count"]
+	_wave_spawn_timer = 0.0
+	Sfx.play(&"start", 0.15)
+
+
+func _spawn_enemy() -> void:
+	var enemy: Enemy = EnemyScene.instantiate()
+	var viewport_width := get_viewport_rect().size.x
+	enemy.global_position = Vector2(_rng.randf_range(60.0, viewport_width - 60.0), -60.0)
+	enemy.target = _player
+	# 波次越靠后，weaver/heavy 比例越高
+	var weaver_chance: float = 0.25 + 0.05 * _wave_index
+	var heavy_chance: float = 0.10 if _wave_index >= 2 else 0.0
+	var roll := _rng.randf()
+	var type := &"grunt"
+	if roll < heavy_chance:
+		type = &"heavy"
+	elif roll < heavy_chance + weaver_chance:
+		type = &"weaver"
+	enemy.setup(type)
+	enemy.destroyed.connect(_on_enemy_destroyed)
+	_enemies.add_child(enemy)
+
+
+func _spawn_boss() -> void:
+	_boss_active = true
+	_boss_round += 1
+	_wave_label.text = "⚠ BOSS ×%d" % _boss_round
+	var boss: Boss = BossScene.instantiate()
+	boss.target = _player
+	boss.round_num = _boss_round
+	boss.global_position = Vector2(640.0, -120.0)
+	boss.damaged.connect(_on_boss_damaged)
+	boss.defeated.connect(_on_boss_defeated)
+	_enemies.add_child(boss)
+	_boss_bar.visible = true
+	_boss_bar_label.visible = true
+	_boss_bar_label.text = "⚠ BOSS ×%d（HP %d）" % [_boss_round, boss.max_hp]
+	_boss_bar.max_value = boss.max_hp
+	_boss_bar.value = boss.max_hp
+	Sfx.play(&"boss_warn")
+
+
+func _on_boss_damaged(current_hp: int, max_hp: int) -> void:
+	_boss_bar.value = current_hp
+
+
+func _on_boss_defeated(score_value: int, at: Vector2) -> void:
+	_boss_active = false
+	_boss_bar.visible = false
+	_boss_bar_label.visible = false
+	_score += score_value
+	_score_label.text = "SCORE %d" % _score
+	_spawn_explosion(at, true)
+	Sfx.play(&"boss_down")
+	_shake(12.0)
+	_spawn_popup(at, "+%d" % score_value, Color(1.0, 0.85, 0.4))
+	_rest_timer = WAVE_REST_SEC
+
+
+func _spawn_explosion(at: Vector2, big: bool = false) -> void:
+	var fx: GPUParticles2D = ExplosionScene.instantiate()
+	fx.global_position = at
+	if big:
+		fx.amount = 40
+		fx.scale = Vector2(1.6, 1.6)
+	_effects.add_child(fx)
+
+
+func _spawn_popup(at: Vector2, text: String, color: Color = Color(1.0, 0.95, 0.6)) -> void:
+	var popup: ScorePopup = ScorePopupScene.instantiate()
+	popup.global_position = at
+	popup.setup(text)
+	popup.modulate = color
+	_effects.add_child(popup)
+	popup.play()
+
+
+func _maybe_drop_pickup(at: Vector2) -> void:
+	if _rng.randf() < PICKUP_DROP_CHANCE:
+		# 碰撞回调期间不能直接改物理监控状态，推迟到帧末
+		_add_pickup.call_deferred(at)
+
+
+func _add_pickup(at: Vector2) -> void:
+	var pickup: Pickup = PickupScene.instantiate()
+	pickup.type = PICKUP_TYPES[_rng.randi() % PICKUP_TYPES.size()]
+	pickup.global_position = at
+	_effects.add_child(pickup)
+
+
+func _shake(strength: float) -> void:
+	_shake_strength = maxf(_shake_strength, strength)
+
+
+func _on_player_fired(bullet: Node) -> void:
+	bullet.global_position = _player.global_position + Vector2(0.0, -28.0)
+	_bullets.add_child(bullet)
+	Sfx.play(&"shoot", 0.08)
+
+
+func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2) -> void:
+	# Combo：连续击杀 +1，倍率 = 1 + combo/10（封顶 x5）
+	_combo += 1
+	var multiplier := minf(1.0 + float(_combo) / 10.0, 5.0)
+	var gained := int(round(float(score_value) * multiplier))
+	_score += gained
+	_score_label.text = "SCORE %d" % _score
+	_combo_label.text = "COMBO ×%.1f" % multiplier if _combo >= 5 else ""
+	Sfx.play(&"explosion", 0.1)
+	_shake(4.0 if type == &"heavy" else 2.0)
+	_spawn_explosion(at, type == &"heavy")
+	if score_value > 0:
+		_spawn_popup(at, "+%d" % gained, Color(1.0, 0.95, 0.6) if multiplier < 2.0 else Color(1.0, 0.6, 0.3))
+		_maybe_drop_pickup(at)
+
+
+func _on_player_health_changed(hp: int) -> void:
+	_hp_label.text = "❤".repeat(maxi(hp, 0))
+	_combo = 0  # 受击清 combo
+	_combo_label.text = ""
+	Sfx.play(&"hit", 0.05)
+	_shake(6.0)
+
+
+func _on_buff_changed(spread_left: float, spread_level: int) -> void:
+	if spread_left < 0.0 or spread_level == 0:
+		_buff_label.text = ""
+	elif spread_level == 2:
+		_buff_label.text = "五向散弹 %ds" % int(ceilf(spread_left))
+	else:
+		_buff_label.text = "散弹 %ds" % int(ceilf(spread_left))
+
+
+func _on_window_focus_changed(focused: bool) -> void:
+	# 失焦自动暂停（仅游玩中）；静音避免背景轰鸣
+	if _state != State.PLAYING:
+		return
+	if not focused and not get_tree().paused:
+		get_tree().paused = true
+		_pause_label.visible = true
+		_muted_before_pause = _muted
+		_set_muted(true)
+	# 回焦不自动恢复——玩家按 Esc 手动继续（顺便解除静音）
+	if focused and get_tree().paused and _pause_label.visible:
+		_set_muted(_muted_before_pause if _muted_before_pause else false)
+
+
+func _set_muted(muted: bool) -> void:
+	_muted = muted
+	var idx := AudioServer.get_bus_index("Master")
+	AudioServer.set_bus_mute(idx, muted)
+
+
+func _on_player_died() -> void:
+	_state = State.GAME_OVER
+	_combo = 0
+	_combo_label.text = ""
+	_buff_label.text = ""
+	_low_hp_rect.color = Color(1.0, 0.1, 0.15, 0.0)
+	_spawn_explosion(_player.global_position, true)
+	Sfx.play(&"explosion", 0.0)
+	Sfx.play(&"game_over")
+	_shake(10.0)
+	var is_record: bool = GameState.submit_score(_score)
+	_new_record_label.visible = is_record and _score > 0
+	_final_score_label.text = "得分：%d（WAVE %d）" % [_score, _wave_index]
+	_high_label.text = "最高分 %d" % GameState.high_score
+	_high_label.visible = true
+	$UI/GameOverPanel/Center/Box/HighLabel.text = "最高分 %d" % GameState.high_score
+	_game_over_panel.visible = true
+
+
+## 暂停切换：由 PauseHandler（PROCESS_MODE_ALWAYS）转发调用，暂停时也能收到 Esc
+func _on_pause_input(event: InputEvent) -> void:
+	if _state != State.PLAYING:
+		return
+	if event.is_action_pressed(&"pause"):
+		var paused := not get_tree().paused
+		get_tree().paused = paused
+		_pause_label.visible = paused
+		if not paused:
+			_set_muted(false)  # 恢复声音
+
+
+## M 静音：任何时候可用
+func _on_mute_input(_event: InputEvent) -> void:
+	_set_muted(not _muted)

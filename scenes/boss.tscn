@@ -1,0 +1,18 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/boss.gd" id="1_boss"]
+
+[sub_resource type="RectangleShape2D" id="shape"]
+size = Vector2(130.0, 80.0)
+
+[node name="Boss" type="Area2D"]
+collision_layer = 1
+collision_mask = 2
+script = ExtResource("1_boss")
+
+[node name="Sprite" type="Polygon2D" parent="."]
+color = Color(0.75, 0.25, 0.5, 1)
+polygon = PackedVector2Array(-65.0, 20.0, -40.0, -30.0, -15.0, -15.0, 0.0, -40.0, 15.0, -15.0, 40.0, -30.0, 65.0, 20.0, 30.0, 35.0, -30.0, 35.0)
+
+[node name="Collision" type="CollisionShape2D" parent="."]
+shape = SubResource("shape")

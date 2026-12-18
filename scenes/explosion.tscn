@@ -1,0 +1,28 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/explosion.gd" id="1_explosion"]
+
+[sub_resource type="Gradient" id="grad"]
+offsets = PackedFloat32Array(0.0, 0.5, 1.0)
+colors = PackedColorArray(1.0, 0.95, 0.6, 1.0, 1.0, 0.45, 0.15, 1.0, 0.6, 0.1, 0.1, 0.0)
+
+[sub_resource type="GradientTexture1D" id="grad_tex"]
+gradient = SubResource("grad")
+
+[sub_resource type="ParticleProcessMaterial" id="mat"]
+spread = 180.0
+initial_velocity_min = 80.0
+initial_velocity_max = 260.0
+gravity = Vector2(0.0, 0.0)
+scale_min = 2.0
+scale_max = 5.0
+color_ramp = SubResource("grad_tex")
+
+[node name="Explosion" type="GPUParticles2D"]
+emitting = false
+amount = 24
+lifetime = 0.5
+one_shot = true
+explosiveness = 0.95
+process_material = SubResource("mat")
+script = ExtResource("1_explosion")
