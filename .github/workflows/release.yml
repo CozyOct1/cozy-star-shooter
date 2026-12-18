@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Godot 4.8 与导出模板
+        run: |
+          # 下载 Godot 服务器版（无头导出用）
+          wget -q https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -O godot.zip
+          unzip -q godot.zip
+          mkdir -p ~/bin
+          mv Godot_v4.8-stable_linux.x86_64 ~/bin/godot
+          chmod +x ~/bin/godot
+          ~/bin/godot --version
+
+          # 下载导出模板（每次约 1 分钟，公开仓库免费，不做缓存以保持工作流简单）
+          wget -q https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz -O templates.tpz
+          unzip -q templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates
+          mv templates ~/.local/share/godot/export_templates/4.8.stable
+          ls ~/.local/share/godot/export_templates/4.8.stable/ | head -3
+          rm -f templates.tpz godot.zip
+
+      - name: 无头导入验证
+        run: ~/bin/godot --headless --editor --quit 2>&1 | grep -iE "script error|parse error" && exit 1 || true
+
+      - name: 导出 Windows exe
+        run: |
+          mkdir -p dist
+          ~/bin/godot --headless --export-release "Windows Desktop" dist/Starter2D.exe
+          ls -la dist/
+
+      - name: 上传构建产物（供排查）
+        uses: actions/upload-artifact@v4
+        with:
+          name: Starter2D-exe
+          path: dist/Starter2D.exe
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Starter2D.exe
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
