@@ -15,9 +15,9 @@ const COLORS: Dictionary = {
 
 ## Kenney 素材：机型 -> 贴图路径
 const TEXTURES: Dictionary = {
-	&"grunt": preload("res://assets/sprites/enemyRed1.png"),
-	&"weaver": preload("res://assets/sprites/enemyGreen2.png"),
-	&"heavy": preload("res://assets/sprites/enemyBlack4.png"),
+	&"grunt": preload("res://assets/ai/enemy_grunt.png"),
+	&"weaver": preload("res://assets/ai/enemy_weaver.png"),
+	&"heavy": preload("res://assets/ai/enemy_heavy.png"),
 }
 
 var type: StringName = &"grunt"
@@ -69,7 +69,7 @@ func _ready() -> void:
 	# Kenney 贴图：enemy 默认朝下，直接用；细节层不再需要
 	if TEXTURES.has(type):
 		_sprite.texture = TEXTURES[type]
-		_sprite.scale = Vector2(0.9, 0.9)
+		_sprite.scale = Vector2(1.0, 1.0)
 	if elite:
 		hp *= 2
 		score_value *= 3

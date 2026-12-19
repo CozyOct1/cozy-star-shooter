@@ -1,7 +1,8 @@
 [gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
-[ext_resource type="Texture2D" path="res://assets/sprites/playerShip1_blue.png" id="7_ship"]
+[ext_resource type="Texture2D" path="res://assets/ai/player_ship.png" id="7_ship"]
+[ext_resource type="Texture2D" path="res://assets/ai/space_bg.jpg" id="8_bg"]
 [ext_resource type="Script" path="res://scripts/main.gd" id="4_main"]
 [ext_resource type="Script" path="res://scripts/pause_handler.gd" id="5_pause"]
 [ext_resource type="Script" path="res://scripts/starfield.gd" id="6_star"]
@@ -32,6 +33,12 @@ script = ExtResource("4_main")
 process_mode = 3
 script = ExtResource("5_pause")
 
+[node name="SpaceBG" type="Sprite2D" parent="."]
+position = Vector2(640.0, 360.0)
+scale = Vector2(0.455, 0.455)
+z_index = -30
+texture = ExtResource("8_bg")
+
 [node name="Starfield" type="Node2D" parent="."]
 script = ExtResource("6_star")
 
@@ -46,7 +53,7 @@ script = ExtResource("1_player")
 
 [node name="Sprite" type="Sprite2D" parent="Player"]
 texture = ExtResource("7_ship")
-scale = Vector2(0.55, 0.55)
+scale = Vector2(1.0, 1.0)
 
 [node name="Collision" type="CollisionShape2D" parent="Player"]
 shape = SubResource("shape_player")
@@ -274,7 +281,7 @@ offset_right = -8.0
 offset_bottom = -4.0
 theme_override_font_sizes/font_size = 16
 modulate = Color(1.0, 1.0, 1.0, 0.5)
-text = "v0.3.0"
+text = "v0.4.0"
 
 [node name="TempWeaponLabel" type="Label" parent="UI"]
 unique_name_in_owner = true

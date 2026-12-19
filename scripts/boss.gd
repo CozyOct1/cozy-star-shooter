@@ -7,7 +7,7 @@ signal defeated(score_value: int, at: Vector2, boss_variant: StringName)
 
 const EnemyBulletScene: PackedScene = preload("res://scenes/enemy_bullet.tscn")
 const PICKUP_SCENE: PackedScene = preload("res://scenes/pickup.tscn")
-const UFO_TEX: Texture2D = preload("res://assets/sprites/boss_ufo.png")
+const UFO_TEX: Texture2D = preload("res://assets/ai/boss.png")
 
 const PHASE_DURATION: float = 3.0  # 每种弹幕持续秒数
 const PHASE_COUNT: int = 6  # 相位总数（弹幕池轮转）
@@ -61,7 +61,7 @@ func _ready() -> void:
 	area_entered.connect(_on_area_entered)
 	_fire_timer = 0.8
 	$Sprite.texture = UFO_TEX
-	$Sprite.scale = Vector2(0.85, 0.85)
+	$Sprite.scale = Vector2(1.0, 1.0)
 	_add_armor_detail(cfg["color"])
 
 

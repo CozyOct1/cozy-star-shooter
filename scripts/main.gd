@@ -16,7 +16,7 @@ const WAVES: Array = [
 ]
 const WAVE_REST_SEC: float = 3.0
 const BOSS_EVERY_N_WAVES: int = 3
-const VERSION_STRING: String = "v0.3.0"
+const VERSION_STRING: String = "v0.4.0"
 
 const PICKUP_DROP_CHANCE: float = 0.12
 const PICKUP_TYPES: Array[Variant] = [&"spread", &"shield", &"heal"]
@@ -163,7 +163,7 @@ func _ready() -> void:
 	title_dim.color = Color(0.01, 0.02, 0.06, 0.9)
 	# 标题「按任意键开始」呼吸闪烁
 	var start_hint: Label = $UI/TitlePanel/Center/Box/StartHint
-	var breathe := get_tree().create_tween().set_loops()
+	var breathe := create_tween().set_loops()
 	breathe.tween_property(start_hint, "modulate:a", 0.35, 0.9).set_trans(Tween.TRANS_SINE)
 	breathe.tween_property(start_hint, "modulate:a", 1.0, 0.9).set_trans(Tween.TRANS_SINE)
 
