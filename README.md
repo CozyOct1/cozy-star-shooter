@@ -59,14 +59,12 @@ godot --headless --export-release "Web" ../dist/web/index.html
 scenes/       场景（main / enemy / bullet / boss / pickup / explosion …）
 scripts/      全部 GDScript（main 主逻辑、player 玩家、enemy 敌机、boss、bgm、sfx、ui_theme …）
 assets/ai/    AI 生成的卡通矢量美术素材
-assets/sprites/ (旧版 Kenney CC0 素材，仅存档)
-docs/         设计说明
 .github/      CI 工作流
 ```
 
 ## 美术素材
 
-卡通矢量风格素材由 AI 生成（豆包 Seedream 5.0 Pro），白底抠透明后接入；早期版本使用 [Kenney Space Shooter Redux](https://kenney.nl/assets/space-shooter-redux)（CC0），许可文件保留在 `assets/sprites/LICENSE-KENNEY.txt`。
+卡通矢量风格素材由 AI 生成（豆包 Seedream 5.0 Pro），白底抠透明后接入；早期版本曾使用 [Kenney Space Shooter Redux](https://kenney.nl/assets/space-shooter-redux)（CC0）。
 
 ## 许可
 
