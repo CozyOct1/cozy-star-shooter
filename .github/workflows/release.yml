@@ -42,16 +42,38 @@ jobs:
           ~/bin/godot --headless --export-release "Windows Desktop" dist/Starter2D.exe
           ls -la dist/
 
+      - name: 导出 Web 版
+        run: |
+          mkdir -p dist/web
+          ~/bin/godot --headless --export-release "Web" dist/web/index.html
+          ls -la dist/web/
+
       - name: 上传构建产物（供排查）
         uses: actions/upload-artifact@v4
         with:
-          name: Starter2D-exe
-          path: dist/Starter2D.exe
+          name: Starter2D-builds
+          path: |
+            dist/Starter2D.exe
+            dist/web/
+
+      - name: 部署 Web 版到 GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: dist/web
+          publish_branch: gh-pages
+          force_orphan: true
+          commit_message: "Web build ${{ github.ref_name }}"
+
+      - name: 打包 Web 版 zip
+        run: cd dist/web && zip -qr ../Starter2D-web.zip .
 
       - name: 发布 Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Starter2D.exe
+          files: |
+            dist/Starter2D.exe
+            dist/Starter2D-web.zip
           body_path: RELEASE_NOTES.md
           generate_release_notes: true
         env:
