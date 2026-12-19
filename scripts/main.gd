@@ -457,7 +457,7 @@ func _process(delta: float) -> void:
 
 
 func _current_wave() -> Dictionary:
-	var idx := mini(_wave_index, WAVES.size() - 1)
+	var idx := clampi(_wave_index - 1, 0, WAVES.size() - 1)  # 第 1 波对应 WAVES[0]
 	var base: Dictionary = WAVES[idx]
 	var extra: int = maxi(_wave_index - WAVES.size(), 0)
 	if extra <= 0:
