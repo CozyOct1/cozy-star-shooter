@@ -16,7 +16,7 @@ const WAVES: Array = [
 ]
 const WAVE_REST_SEC: float = 3.0
 const BOSS_EVERY_N_WAVES: int = 3
-const VERSION_STRING: String = "v0.5.0"
+const VERSION_STRING: String = "v0.6.0"
 
 const PICKUP_DROP_CHANCE: float = 0.12
 const PICKUP_TYPES: Array[Variant] = [&"spread", &"shield", &"heal"]
@@ -212,6 +212,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## 标题的任意键开始：由 PauseHandler（ALWAYS）转发，标题态游戏世界是暂停的
 func _on_any_key(event: InputEvent) -> void:
+	if _handle_global_hotkeys(event):
+		return
 	if _state != State.TITLE:
 		return
 	# 键位设置打开时截获输入
@@ -314,6 +316,7 @@ func _key_text_for(action: StringName) -> String:
 
 
 func _on_rebind_pressed(action: StringName) -> void:
+	get_viewport().gui_release_focus()
 	_awaiting_action = action
 	_keymap_hint.text = "按下新按键…（Esc 取消）"
 	Sfx.play(&"shoot", 0.1)
@@ -497,6 +500,7 @@ func _open_levelup() -> void:
 
 
 func _on_upgrade_chosen(id: StringName) -> void:
+	get_viewport().gui_release_focus()
 	_player.apply_upgrade(id)
 	GameState.stats["upgrades_taken"] += 1
 	if GameState.stats["upgrades_taken"] >= 10 and GameState.grant(&"upgrade_10"):
@@ -750,10 +754,11 @@ func _apply_saved_audio() -> void:
 		AudioServer.set_bus_volume_db(sfx_idx, GameState.sfx_volume_db)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
+## 全局热键（F11 全屏、[ ] 调 BGM、- = 调音效）：走 ALWAYS 节点转发，暂停时也可用
+func _handle_global_hotkeys(event: InputEvent) -> bool:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
-		return
+		return false
 	match key.physical_keycode:
 		KEY_F11:
 			var win := get_window()
@@ -761,14 +766,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				win.mode = Window.MODE_WINDOWED
 			else:
 				win.mode = Window.MODE_FULLSCREEN
+			return true
 		KEY_BRACKETLEFT:
 			_adjust_bus_volume("BGM", -2.0)
+			return true
 		KEY_BRACKETRIGHT:
 			_adjust_bus_volume("BGM", 2.0)
+			return true
 		KEY_MINUS:
 			_adjust_bus_volume("SFX", -2.0)
+			return true
 		KEY_EQUAL:
 			_adjust_bus_volume("SFX", 2.0)
+			return true
+	return false
 
 
 func _on_player_died() -> void:
