@@ -7,21 +7,24 @@ const COLORS: Dictionary = {
 	&"shield": Color(0.35, 0.7, 1.0),
 	&"heal": Color(1.0, 0.4, 0.5),
 }
-const SHAPES: Dictionary = {
-	&"spread": [Vector2(-12, -12), Vector2(12, -12), Vector2(12, 12), Vector2(-12, 12)],
-	&"shield": [Vector2(0, -14), Vector2(12, 0), Vector2(0, 14), Vector2(-12, 0)],
-	&"heal": [Vector2(-5, -14), Vector2(5, -14), Vector2(5, -5), Vector2(14, -5), Vector2(14, 5), Vector2(5, 5), Vector2(5, 14), Vector2(-5, 14), Vector2(-5, 5), Vector2(-14, 5), Vector2(-14, -5), Vector2(-5, -5)],
+
+## Kenney 道具贴图
+const TEXTURES: Dictionary = {
+	&"spread": preload("res://assets/sprites/pickup_spread.png"),
+	&"shield": preload("res://assets/sprites/pickup_shield.png"),
+	&"heal": preload("res://assets/sprites/pickup_heal.png"),
 }
 
 var type: StringName = &"spread"
 var speed: float = 120.0
 
-@onready var _sprite: Polygon2D = $Sprite
+@onready var _sprite: Sprite2D = $Sprite
 
 
 func _ready() -> void:
-	_sprite.color = COLORS.get(type, Color.WHITE)
-	_sprite.polygon = PackedVector2Array(SHAPES.get(type, SHAPES[&"spread"]))
+	if TEXTURES.has(type):
+		_sprite.texture = TEXTURES[type]
+		_sprite.scale = Vector2(0.8, 0.8)
 	body_entered.connect(_on_body_entered)
 	# 旋转 + 脉动动效
 	var spin := create_tween().set_loops()

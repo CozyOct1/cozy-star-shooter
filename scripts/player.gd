@@ -49,7 +49,7 @@ var _fire_cooldown: float = 0.0
 var _invincible_timer: float = 0.0
 var _arena: Rect2
 
-@onready var _sprite: Polygon2D = $Sprite
+@onready var _sprite: Sprite2D = $Sprite
 
 
 func _ready() -> void:
