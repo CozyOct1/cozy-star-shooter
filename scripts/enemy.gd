@@ -3,7 +3,7 @@ extends Area2D
 ## 敌机基类。三种类型由 main.gd 设置 type：
 ## grunt（小兵，直落摆动）/ weaver（蛇行，更快）/ heavy（重装机，3血，向玩家开火）
 
-signal destroyed(type: StringName, score_value: int, at: Vector2)
+signal destroyed(type: StringName, score_value: int, at: Vector2, is_elite: bool)
 
 const EnemyBulletScene: PackedScene = preload("res://scenes/enemy_bullet.tscn")
 
@@ -161,13 +161,13 @@ func take_hit(damage: int = 1) -> void:
 
 func _die_scored() -> void:
 	_dead = true
-	destroyed.emit(type, score_value, global_position)
+	destroyed.emit(type, score_value, global_position, elite)
 	queue_free()
 
 
 func _die_crash() -> void:
 	_dead = true
-	destroyed.emit(type, 0, global_position)  # 撞机不给分
+	destroyed.emit(type, 0, global_position, elite)  # 撞机不给分
 	queue_free()
 
 

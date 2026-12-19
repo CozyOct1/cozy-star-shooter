@@ -691,12 +691,11 @@ func _on_player_fired(bullet: Node) -> void:
 	Sfx.play(&"shoot", 0.08)
 
 
-func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2) -> void:
+func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2, is_elite: bool = false) -> void:
 	# Combo：连续击杀 +1，倍率 = 1 + combo/10（封顶 x5）
 	_combo += 1
 	_run_kills += 1
 	_max_combo = maxi(_max_combo, _combo)
-	var is_elite := score_value >= 30 and type != &"heavy"  # elite 分数 x3
 	GameState.record_kill(_player.weapon)
 	var multiplier := minf(1.0 + float(_combo) / 10.0, 5.0)
 	var gained := int(round(float(score_value) * multiplier))
