@@ -55,6 +55,35 @@ var _arena: Rect2
 func _ready() -> void:
 	var viewport_size := get_viewport_rect().size
 	_arena = Rect2(Vector2.ZERO, viewport_size).grow(-MARGIN)
+	_create_engine_flame()
+
+
+## 引擎尾焰：CPUParticles2D 向下喷射，移动时更旺
+func _create_engine_flame() -> void:
+	var flame := CPUParticles2D.new()
+	flame.name = "EngineFlame"
+	flame.position = Vector2(0.0, 22.0)
+	flame.amount = 28
+	flame.lifetime = 0.35
+	flame.direction = Vector2(0.0, 1.0)
+	flame.spread = 22.0
+	flame.initial_velocity_min = 60.0
+	flame.initial_velocity_max = 140.0
+	flame.gravity = Vector2(0.0, 220.0)
+	flame.scale_amount_min = 2.0
+	flame.scale_amount_max = 4.5
+	flame.color = Color(0.4, 0.75, 1.0, 0.85)
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.7, 0.9, 1.0, 0.95))
+	ramp.set_color(1, Color(0.2, 0.4, 1.0, 0.0))
+	flame.color_ramp = ramp
+	flame.emitting = true
+	add_child(flame)
+	flame.z_index = -1
+
+
+## 子弹可视发光：由 main 处理，这里只挂机尾光点
+
 
 
 func _physics_process(delta: float) -> void:

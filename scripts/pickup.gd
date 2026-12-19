@@ -23,6 +23,12 @@ func _ready() -> void:
 	_sprite.color = COLORS.get(type, Color.WHITE)
 	_sprite.polygon = PackedVector2Array(SHAPES.get(type, SHAPES[&"spread"]))
 	body_entered.connect(_on_body_entered)
+	# 旋转 + 脉动动效
+	var spin := create_tween().set_loops()
+	spin.tween_property(_sprite, "rotation", TAU, 2.4).as_relative()
+	var pulse := create_tween().set_loops()
+	pulse.tween_property(_sprite, "scale", Vector2(1.18, 1.18), 0.5).set_trans(Tween.TRANS_SINE)
+	pulse.tween_property(_sprite, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_SINE)
 
 
 func _physics_process(delta: float) -> void:

@@ -53,6 +53,30 @@ func setup(enemy_type: StringName) -> void:
 			fire_interval = randf_range(1.2, 2.0)
 
 
+## 机型细节：机身高光 + 座舱暗点，代码创建（不改场景）
+func _add_detail() -> void:
+	var light := Polygon2D.new()
+	light.name = "DetailLight"
+	light.color = _sprite.color.lightened(0.35)
+	light.position = Vector2(0.0, -4.0)
+	var core := Polygon2D.new()
+	core.name = "DetailCore"
+	core.color = Color(0.05, 0.05, 0.1, 0.9)
+	core.position = Vector2(0.0, 0.0)
+	match type:
+		&"grunt":
+			light.polygon = PackedVector2Array([Vector2(-8, -8), Vector2(8, -8), Vector2(0, 4)])
+			core.polygon = PackedVector2Array([Vector2(-3, 8), Vector2(3, 8), Vector2(0, 16)])
+		&"weaver":
+			light.polygon = PackedVector2Array([Vector2(-10, -6), Vector2(0, -12), Vector2(10, -6), Vector2(0, 0)])
+			core.polygon = PackedVector2Array([Vector2(-4, 6), Vector2(4, 6), Vector2(0, 14)])
+		&"heavy":
+			light.polygon = PackedVector2Array([Vector2(-16, -10), Vector2(16, -10), Vector2(10, 0), Vector2(-10, 0)])
+			core.polygon = PackedVector2Array([Vector2(-6, 6), Vector2(6, 6), Vector2(6, 16), Vector2(-6, 16)])
+	add_child(light)
+	add_child(core)
+
+
 func _ready() -> void:
 	_base_x = global_position.x
 	_time = randf() * TAU
@@ -60,6 +84,7 @@ func _ready() -> void:
 	_frequency = randf_range(1.2, 2.4)
 	_fire_timer = fire_interval if fire_interval > 0.0 else randf_range(2.0, 3.5)
 	_sprite.color = COLORS.get(type, Color.WHITE)
+	_add_detail()
 	if elite:
 		hp *= 2
 		score_value *= 3

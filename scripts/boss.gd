@@ -60,6 +60,33 @@ func _ready() -> void:
 	area_entered.connect(_on_area_entered)
 	_fire_timer = 0.8
 	$Sprite.color = cfg["color"]
+	_add_armor_detail(cfg["color"])
+
+
+## Boss 精细化：上层装甲板 + 中央发光核心（弱点的暗示）
+func _add_armor_detail(base_color: Color) -> void:
+	var plate := Polygon2D.new()
+	plate.name = "ArmorPlate"
+	plate.color = base_color.lightened(0.25)
+	plate.polygon = PackedVector2Array([
+		Vector2(-40, -18), Vector2(-15, -30), Vector2(0, -22),
+		Vector2(15, -30), Vector2(40, -18), Vector2(28, -6), Vector2(-28, -6),
+	])
+	add_child(plate)
+	plate.z_index = 1
+
+	var core := Polygon2D.new()
+	core.name = "Core"
+	core.color = Color(1.0, 0.75, 0.35, 0.95)
+	core.polygon = PackedVector2Array([
+		Vector2(-10, 0), Vector2(0, -8), Vector2(10, 0), Vector2(0, 8),
+	])
+	add_child(core)
+	core.z_index = 2
+	# 核心脉动
+	var tween := create_tween().set_loops()
+	tween.tween_property(core, "scale", Vector2(1.25, 1.25), 0.6).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(core, "scale", Vector2.ONE, 0.6).set_trans(Tween.TRANS_SINE)
 
 
 func _physics_process(delta: float) -> void:

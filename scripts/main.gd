@@ -128,6 +128,11 @@ func _ready() -> void:
 	_version_label.text = VERSION_STRING
 	_update_difficulty_label()
 	_update_stats_label()
+	# 标题「按任意键开始」呼吸闪烁
+	var start_hint: Label = $UI/TitlePanel/Center/Box/StartHint
+	var breathe := get_tree().create_tween().set_loops()
+	breathe.tween_property(start_hint, "modulate:a", 0.35, 0.9).set_trans(Tween.TRANS_SINE)
+	breathe.tween_property(start_hint, "modulate:a", 1.0, 0.9).set_trans(Tween.TRANS_SINE)
 
 
 ## 标题画面：左右键选难度，其余任意键开始；结算后 R 重开
