@@ -95,6 +95,26 @@ enum Difficulty { EASY, NORMAL, HARD }
 @onready var _temp_weapon_label: Label = %TempWeaponLabel
 
 
+## 统一霓虹 HUD 主题（代码应用，避免场景内样式碎片化）
+func _apply_hud_theme() -> void:
+	UITheme.glow_label(_score_label, UITheme.CYAN, 30)
+	UITheme.glow_label(_hp_label, UITheme.RED, 26)
+	UITheme.glow_label(_wave_label, Color(0.65, 0.8, 1.0), 22)
+	UITheme.glow_label(_combo_label, Color(1.0, 0.62, 0.3), 26)
+	UITheme.glow_label(_buff_label, UITheme.GREEN, 21)
+	UITheme.glow_label(_weapon_label, Color(0.72, 0.78, 0.9), 19)
+	UITheme.glow_label(_high_label, UITheme.GOLD, 22)
+	UITheme.glow_label(_temp_weapon_label, Color(0.6, 0.9, 1.0), 21)
+	UITheme.glow_label(_achievements_label, UITheme.GOLD, 22)
+	UITheme.glow_label(_version_label, Color(1.0, 1.0, 1.0, 0.45), 14)
+	UITheme.glow_label(_stats_label, Color(0.75, 0.8, 0.9, 0.85), 16)
+	# Boss 血条装饰样式
+	var sb := UITheme.panel_style(Color(0.1, 0.02, 0.06, 0.8), UITheme.RED, 6)
+	_boss_bar.add_theme_stylebox_override("background", UITheme.panel_style(Color(0.05, 0.01, 0.03, 0.9), Color(0.4, 0.15, 0.2), 6))
+	_boss_bar.add_theme_stylebox_override("fill", sb)
+	UITheme.glow_label(_boss_bar_label, UITheme.RED, 18)
+
+
 func _ready() -> void:
 	_rng.randomize()
 	_player.fired.connect(_on_player_fired)
@@ -114,7 +134,11 @@ func _ready() -> void:
 	_player.process_mode = Node.PROCESS_MODE_DISABLED
 	_title_panel.visible = true
 	_game_over_panel.visible = false
-	_levelup_panel.visible = false
+	# 升级面板统一风格
+	var lv_dim: ColorRect = _levelup_panel.get_node("Dim")
+	lv_dim.color = Color(0.01, 0.02, 0.05, 0.82)
+	var lv_title: Label = _levelup_panel.get_node("Center/Box/Title")
+	UITheme.glow_label(lv_title, UITheme.GREEN, 36)
 	_pause_label.visible = false
 	_boss_bar.visible = false
 	_boss_bar_label.visible = false
@@ -128,6 +152,15 @@ func _ready() -> void:
 	_version_label.text = VERSION_STRING
 	_update_difficulty_label()
 	_update_stats_label()
+	_apply_hud_theme()
+	# 标题画面与结算面板风格化
+	var title_title: Label = $UI/TitlePanel/Center/Box/Title
+	UITheme.glow_label(title_title, UITheme.CYAN, 64)
+	UITheme.glow_label(%DifficultyLabel, Color(0.7, 0.85, 1.0), 24)
+	UITheme.glow_label(%GameOverPanel/Center/Box/Title as Label, UITheme.RED, 52)
+	# 两个面板加底框
+	var title_dim: ColorRect = $UI/TitlePanel/Dim
+	title_dim.color = Color(0.01, 0.02, 0.06, 0.9)
 	# 标题「按任意键开始」呼吸闪烁
 	var start_hint: Label = $UI/TitlePanel/Center/Box/StartHint
 	var breathe := get_tree().create_tween().set_loops()
@@ -271,9 +304,15 @@ func _open_levelup() -> void:
 		var info: Dictionary = UPGRADES[id]
 		var btn := Button.new()
 		btn.text = "%s\n%s" % [info["name"], info["desc"]]
-		btn.custom_minimum_size = Vector2(220.0, 84.0)
+		btn.custom_minimum_size = Vector2(230.0, 92.0)
+		UITheme.apply_button(btn, UITheme.GREEN)
 		btn.add_theme_font_size_override("font_size", 20)
 		btn.pressed.connect(_on_upgrade_chosen.bind(id))
+		# hover 放大反馈
+		btn.mouse_entered.connect(func() -> void:
+			btn.scale = Vector2(1.05, 1.05)
+			btn.pivot_offset = btn.size / 2.0)
+		btn.mouse_exited.connect(func() -> void: btn.scale = Vector2.ONE)
 		_levelup_choices.add_child(btn)
 	_levelup_panel.visible = true
 
