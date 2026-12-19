@@ -16,7 +16,7 @@ const WAVES: Array = [
 ]
 const WAVE_REST_SEC: float = 3.0
 const BOSS_EVERY_N_WAVES: int = 3
-const VERSION_STRING: String = "v0.7.0"
+const VERSION_STRING: String = "v0.7.1"
 
 const PICKUP_DROP_CHANCE: float = 0.12
 const PICKUP_TYPES: Array[Variant] = [&"spread", &"shield", &"heal"]
