@@ -473,7 +473,6 @@ func _begin_next_wave() -> void:
 	_wave_index += 1
 	_waves_since_boss += 1
 	_wave_label.text = "WAVE %d" % _wave_index
-	_announce_wave("WAVE %d" % _wave_index)
 	if _wave_index >= 10 and GameState.grant(&"wave_10"):
 		_announce_achievement(&"wave_10")
 	# 每 3 波一个 Boss
@@ -481,6 +480,7 @@ func _begin_next_wave() -> void:
 		_waves_since_boss = 0
 		_spawn_boss()
 		return
+	_announce_wave("WAVE %d" % _wave_index)
 	_wave_spawn_left = _current_wave()["count"]
 	_wave_spawn_timer = 0.0
 	Sfx.play(&"start", 0.15)
@@ -602,6 +602,7 @@ func _spawn_boss() -> void:
 	_boss_bar.value = boss.max_hp
 	Sfx.play(&"boss_warn")
 	Bgm.set_boss_mode(true)
+	_announce_wave("⚠ BOSS 来袭", UITheme.RED)
 
 
 func _on_boss_damaged(current_hp: int, max_hp: int) -> void:
@@ -692,11 +693,12 @@ func _on_player_fired(bullet: Node) -> void:
 
 
 func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2, is_elite: bool = false) -> void:
-	# Combo：连续击杀 +1，倍率 = 1 + combo/10（封顶 x5）
-	_combo += 1
-	_run_kills += 1
-	_max_combo = maxi(_max_combo, _combo)
-	GameState.record_kill(_player.weapon)
+	if score_value > 0:
+		# Combo：连续击杀 +1，倍率 = 1 + combo/10（封顶 x5）；撞机不算击杀
+		_combo += 1
+		_run_kills += 1
+		_max_combo = maxi(_max_combo, _combo)
+		GameState.record_kill(_player.weapon)
 	var multiplier := minf(1.0 + float(_combo) / 10.0, 5.0)
 	var gained := int(round(float(score_value) * multiplier))
 	_score += gained
