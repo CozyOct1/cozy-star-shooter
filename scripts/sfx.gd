@@ -31,7 +31,7 @@ func play(sfx_name: StringName, pitch_variation: float = 0.0) -> void:
 	player.stream = _streams[sfx_name]
 	player.volume_db = linear_to_db(1.0)
 	player.pitch_scale = 1.0 + randf_range(-pitch_variation, pitch_variation)
-	player.bus = &"Master"
+	player.bus = &"SFX"
 	player.finished.connect(player.queue_free)
 	add_child(player)
 	player.play()

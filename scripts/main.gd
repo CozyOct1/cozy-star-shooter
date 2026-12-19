@@ -16,17 +16,22 @@ const WAVES: Array = [
 ]
 const WAVE_REST_SEC: float = 3.0
 const BOSS_EVERY_N_WAVES: int = 3
+const VERSION_STRING: String = "v0.3.0"
 
 const PICKUP_DROP_CHANCE: float = 0.12
 const PICKUP_TYPES: Array[Variant] = [&"spread", &"shield", &"heal"]
+const ELITE_CHANCE: float = 0.08  # 波次 3 起出现精英怪概率
 
-## 难度：影响敌机密度与 Boss 血量
-const DIFFICULTIES: Dictionary = {
-	&"easy": {"label": "简单", "spawn_mul": 1.25, "boss_hp_mul": 0.7, "enemy_hp_mul": 0.7},
-	&"normal": {"label": "普通", "spawn_mul": 1.0, "boss_hp_mul": 1.0, "enemy_hp_mul": 1.0},
-	&"hard": {"label": "困难", "spawn_mul": 0.75, "boss_hp_mul": 1.4, "enemy_hp_mul": 1.5},
+## 升级三选一池：id -> {名称, 描述}
+const UPGRADES: Dictionary = {
+	&"up_damage": {"name": "强化弹头", "desc": "伤害 +35%"},
+	&"up_fire_rate": {"name": "射速芯片", "desc": "射速 +20%"},
+	&"up_speed": {"name": "推进器", "desc": "移速 +15%"},
+	&"up_laser": {"name": "激光透镜", "desc": "穿透激光 12 秒"},
+	&"up_missile": {"name": "追踪弹舱", "desc": "追踪导弹 12 秒"},
+	&"up_spread": {"name": "散弹组件", "desc": "散弹 +1 级（或续时）"},
+	&"up_magnet": {"name": "磁力场", "desc": "自动吸附道具（本局）"},
 }
-const DIFFICULTY_ORDER: Array = [&"easy", &"normal", &"hard"]
 
 var _score: int = 0
 var _wave_index: int = 0
@@ -38,6 +43,18 @@ var _boss_active: bool = false
 var _waves_since_boss: int = 0
 var _shake_strength: float = 0.0
 var _boss_round: int = 0
+var _run_play_sec: float = 0.0
+var _run_boss_kills: int = 0
+var _levelup_pending: bool = false
+
+## 难度：影响敌机密度与 Boss 血量
+const DIFFICULTIES: Dictionary = {
+	&"easy": {"label": "简单", "spawn_mul": 1.25, "boss_hp_mul": 0.7, "enemy_hp_mul": 0.7},
+	&"normal": {"label": "普通", "spawn_mul": 1.0, "boss_hp_mul": 1.0, "enemy_hp_mul": 1.0},
+	&"hard": {"label": "困难", "spawn_mul": 0.75, "boss_hp_mul": 1.4, "enemy_hp_mul": 1.5},
+}
+const DIFFICULTY_ORDER: Array = [&"easy", &"normal", &"hard"]
+
 var _combo: int = 0
 var _muted: bool = false
 var _muted_before_pause: bool = false
@@ -71,6 +88,11 @@ enum Difficulty { EASY, NORMAL, HARD }
 @onready var _final_score_label: Label = %FinalScoreLabel
 @onready var _new_record_label: Label = %NewRecordLabel
 @onready var _achievements_label: Label = %AchievementsLabel
+@onready var _levelup_panel: Control = %LevelUpPanel
+@onready var _levelup_choices: HBoxContainer = $UI/LevelUpPanel/Center/Box/Choices
+@onready var _stats_label: Label = %StatsLabel
+@onready var _version_label: Label = %VersionLabel
+@onready var _temp_weapon_label: Label = %TempWeaponLabel
 
 
 func _ready() -> void:
@@ -80,6 +102,7 @@ func _ready() -> void:
 	_player.health_changed.connect(_on_player_health_changed)
 	_player.buff_changed.connect(_on_buff_changed)
 	_player.weapon_changed.connect(_on_weapon_changed)
+	_player.temp_weapon_changed.connect(_on_temp_weapon_changed)
 	$PauseHandler.process_mode = Node.PROCESS_MODE_ALWAYS
 	$PauseHandler.pause_toggled.connect(_on_pause_input)
 	$PauseHandler.mute_toggled.connect(_on_mute_input)
@@ -91,6 +114,7 @@ func _ready() -> void:
 	_player.process_mode = Node.PROCESS_MODE_DISABLED
 	_title_panel.visible = true
 	_game_over_panel.visible = false
+	_levelup_panel.visible = false
 	_pause_label.visible = false
 	_boss_bar.visible = false
 	_boss_bar_label.visible = false
@@ -101,7 +125,9 @@ func _ready() -> void:
 	_high_label.visible = GameState.high_score > 0
 	$UI/TitlePanel/Center/Box/HighScore.text = \
 		"最高分 %d" % GameState.high_score if GameState.high_score > 0 else "首次挑战"
+	_version_label.text = VERSION_STRING
 	_update_difficulty_label()
+	_update_stats_label()
 
 
 ## 标题画面：左右键选难度，其余任意键开始；结算后 R 重开
@@ -175,6 +201,11 @@ func _process(delta: float) -> void:
 	# Boss 存在时不刷小怪，波次暂停
 	if _boss_active:
 		return
+	_run_play_sec += delta
+
+	# 升级面板打开时冻结刷怪
+	if _levelup_pending:
+		return
 
 	if _wave_spawn_left > 0:
 		_wave_spawn_timer -= delta
@@ -184,6 +215,8 @@ func _process(delta: float) -> void:
 			_spawn_enemy()
 			if _wave_spawn_left == 0:
 				_rest_timer = WAVE_REST_SEC  # 本波刷完，进入喘息
+				# 每波结束三选一升级
+				_open_levelup()
 	elif _rest_timer > 0.0:
 		_rest_timer -= delta
 		if _rest_timer <= 0.0:
@@ -219,6 +252,50 @@ func _begin_next_wave() -> void:
 	Sfx.play(&"start", 0.15)
 
 
+## 波末三选一升级面板：暂停世界，选完继续
+func _open_levelup() -> void:
+	_levelup_pending = true
+	get_tree().paused = true
+	for child: Node in _levelup_choices.get_children():
+		child.queue_free()
+	# 随机取 3 个不同升级
+	var pool: Array = UPGRADES.keys()
+	pool.shuffle()
+	for i: int in 3:
+		var id: StringName = pool[i]
+		var info: Dictionary = UPGRADES[id]
+		var btn := Button.new()
+		btn.text = "%s\n%s" % [info["name"], info["desc"]]
+		btn.custom_minimum_size = Vector2(220.0, 84.0)
+		btn.add_theme_font_size_override("font_size", 20)
+		btn.pressed.connect(_on_upgrade_chosen.bind(id))
+		_levelup_choices.add_child(btn)
+	_levelup_panel.visible = true
+
+
+func _on_upgrade_chosen(id: StringName) -> void:
+	_player.apply_upgrade(id)
+	GameState.stats["upgrades_taken"] += 1
+	if GameState.stats["upgrades_taken"] >= 10 and GameState.grant(&"upgrade_10"):
+		_announce_achievement(&"upgrade_10")
+	_levelup_panel.visible = false
+	_levelup_pending = false
+	get_tree().paused = false
+	Sfx.play(&"start", 0.05)
+
+
+## 统计页：标题画面下方一行
+func _update_stats_label() -> void:
+	var mins := int(GameState.total_play_sec / 60.0)
+	var ach_total: int = GameState.ACHIEVEMENTS.size()
+	var ach_got: int = GameState.unlocked.size()
+	_stats_label.text = "总击杀 %d · Boss %d · 出击 %d 次 · %d 分钟 · 成就 %d/%d" % [
+		GameState.total_kills, GameState.total_boss_kills,
+		GameState.total_runs, mins, ach_got, ach_total,
+	]
+	_stats_label.visible = GameState.total_runs > 0
+
+
 func _spawn_enemy() -> void:
 	var enemy: Enemy = EnemyScene.instantiate()
 	var viewport_width := get_viewport_rect().size.x
@@ -235,6 +312,11 @@ func _spawn_enemy() -> void:
 	elif roll < heavy_chance + weaver_chance:
 		type = &"weaver"
 	enemy.setup(type)
+	enemy.wave_level = _wave_index
+	# 精英怪：3 波起 8% 概率
+	if _wave_index >= 3 and _rng.randf() < ELITE_CHANCE:
+		enemy.elite = true
+	enemy.hp = maxi(1, int(enemy.hp * float(DIFFICULTIES[DIFFICULTY_ORDER[_difficulty]]["enemy_hp_mul"])))
 	enemy.destroyed.connect(_on_enemy_destroyed)
 	_enemies.add_child(enemy)
 
@@ -276,6 +358,7 @@ func _on_boss_defeated(score_value: int, at: Vector2, boss_variant: StringName) 
 	_spawn_explosion(at, true)
 	Sfx.play(&"boss_down")
 	_shake(12.0)
+	_run_boss_kills += 1
 	_spawn_popup(at, "+%d" % score_value, Color(1.0, 0.85, 0.4))
 	# 成就：首杀 Boss / 无伤击杀
 	var newly: Array[StringName] = []
@@ -306,8 +389,8 @@ func _spawn_popup(at: Vector2, text: String, color: Color = Color(1.0, 0.95, 0.6
 	popup.play()
 
 
-func _maybe_drop_pickup(at: Vector2) -> void:
-	if _rng.randf() < PICKUP_DROP_CHANCE:
+func _maybe_drop_pickup(at: Vector2, force: bool = false) -> void:
+	if force or _rng.randf() < PICKUP_DROP_CHANCE:
 		# 碰撞回调期间不能直接改物理监控状态，推迟到帧末
 		_add_pickup.call_deferred(at)
 
@@ -332,6 +415,7 @@ func _on_player_fired(bullet: Node) -> void:
 func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2) -> void:
 	# Combo：连续击杀 +1，倍率 = 1 + combo/10（封顶 x5）
 	_combo += 1
+	var is_elite := score_value >= 30 and type != &"heavy"  # elite 分数 x3
 	GameState.record_kill(_player.weapon)
 	var multiplier := minf(1.0 + float(_combo) / 10.0, 5.0)
 	var gained := int(round(float(score_value) * multiplier))
@@ -340,13 +424,13 @@ func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2) -> voi
 	_combo_label.text = "COMBO ×%.1f" % multiplier if _combo >= 5 else ""
 	Sfx.play(&"explosion", 0.1)
 	_shake(4.0 if type == &"heavy" else 2.0)
-	_spawn_explosion(at, type == &"heavy")
+	_spawn_explosion(at, type == &"heavy" or is_elite)
 	# 成就：50 连杀
 	if _combo >= 50 and GameState.grant(&"combo_50"):
 		_announce_achievement(&"combo_50")
 	if score_value > 0:
 		_spawn_popup(at, "+%d" % gained, Color(1.0, 0.95, 0.6) if multiplier < 2.0 else Color(1.0, 0.6, 0.3))
-		_maybe_drop_pickup(at)
+		_maybe_drop_pickup(at, is_elite)  # 精英必掉
 
 
 func _on_player_health_changed(hp: int) -> void:
@@ -382,8 +466,38 @@ func _on_window_focus_changed(focused: bool) -> void:
 
 func _set_muted(muted: bool) -> void:
 	_muted = muted
-	var idx := AudioServer.get_bus_index("Master")
-	AudioServer.set_bus_mute(idx, muted)
+	var master := AudioServer.get_bus_index("Master")
+	AudioServer.set_bus_mute(master, muted)
+
+
+## 音量分离：M 切整体静音；[ ] 调 BGM 音量；- = 调音效音量（游玩中与标题都可）
+func _adjust_bus_volume(bus_name: String, delta_db: float) -> void:
+	var idx := AudioServer.get_bus_index(bus_name)
+	if idx < 0:
+		return
+	AudioServer.set_bus_volume_db(idx, clampf(AudioServer.get_bus_volume_db(idx) + delta_db, -40.0, 6.0))
+	AudioServer.set_bus_mute(idx, false)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	match key.physical_keycode:
+		KEY_F11:
+			var win := get_window()
+			if win.mode == Window.MODE_FULLSCREEN:
+				win.mode = Window.MODE_WINDOWED
+			else:
+				win.mode = Window.MODE_FULLSCREEN
+		KEY_BRACKETLEFT:
+			_adjust_bus_volume("BGM", -2.0)
+		KEY_BRACKETRIGHT:
+			_adjust_bus_volume("BGM", 2.0)
+		KEY_MINUS:
+			_adjust_bus_volume("SFX", -2.0)
+		KEY_EQUAL:
+			_adjust_bus_volume("SFX", 2.0)
 
 
 func _on_player_died() -> void:
@@ -404,6 +518,7 @@ func _on_player_died() -> void:
 	for id: StringName in newly:
 		_announce_achievement(id)
 	var is_record: bool = GameState.submit_score(_score)
+	GameState.record_run_end(_run_play_sec, _run_boss_kills)
 	_new_record_label.visible = is_record and _score > 0
 	_final_score_label.text = "得分：%d（WAVE %d）" % [_score, _wave_index]
 	_high_label.text = "最高分 %d" % GameState.high_score
@@ -424,6 +539,15 @@ func _announce_achievement(id: StringName) -> void:
 
 func _on_weapon_changed(weapon: StringName) -> void:
 	_weapon_label.text = "主炮：速射 [Q切换]" if weapon == &"rapid" else "主炮：重炮 [Q切换]"
+
+
+func _on_temp_weapon_changed(weapon: StringName, left: float) -> void:
+	if weapon == &"" or left < 0.0:
+		_temp_weapon_label.text = ""
+	elif weapon == &"laser":
+		_temp_weapon_label.text = "⚡ 穿透激光 %ds" % int(ceilf(left))
+	else:
+		_temp_weapon_label.text = "🚀 追踪导弹 %ds" % int(ceilf(left))
 
 
 ## 暂停切换：由 PauseHandler（PROCESS_MODE_ALWAYS）转发调用，暂停时也能收到 Esc

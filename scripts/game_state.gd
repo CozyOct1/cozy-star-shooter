@@ -1,7 +1,8 @@
 extends Node
-## GameState —— 最高分、成就存档 autoload（user:// 存档，不依赖 res://）。
-## 成就 unlocked 存 Dictionary（achievement_id -> 时间戳），新增成就对旧存档兼容。
+## GameState —— 存档 autoload（user://）。版本化结构：新字段对旧档兼容，未知字段保留。
+## v1: high_score, unlocked；v2: + stats_total, settings
 
+const SAVE_VERSION: int = 2
 const SAVE_PATH: String = "user://highscore.save"
 
 ## 成就定义：id -> {名称, 描述}
@@ -12,53 +13,85 @@ const ACHIEVEMENTS: Dictionary = {
 	&"wave_10": {"name": "深入敌阵", "desc": "抵达第 10 波"},
 	&"score_2000": {"name": "王牌飞行员", "desc": "单局得分超过 2000"},
 	&"weapon_master": {"name": "全能火力", "desc": "一局内切换两种主炮并各击落 10 架敌机"},
+	&"upgrade_10": {"name": "改造狂人", "desc": "一局内完成 10 次升级"},
 }
 
 var high_score: int = 0
 var unlocked: Dictionary = {}  # &"id" -> true
 
-## 单局统计（成就判定用，_ready 时重置）
+## 全局累计统计（统计页展示）
+var total_kills: int = 0
+var total_boss_kills: int = 0
+var total_play_sec: float = 0.0
+var total_runs: int = 0
+
+## 键位重映射：action -> 物理键码（0 表示未重映射，用默认）
+var key_binds: Dictionary = {}  # StringName -> int
+
+## 单局统计（成就判定用）
 var stats: Dictionary = {
 	"kills_rapid": 0,
 	"kills_heavy": 0,
-	"boss_damage_taken": 0,
+	"upgrades_taken": 0,
 }
 
 
 func _ready() -> void:
 	_load()
+	_apply_key_binds()
 
 
 func reset_run_stats() -> void:
-	stats = {"kills_rapid": 0, "kills_heavy": 0, "boss_damage_taken": 0}
+	stats = {"kills_rapid": 0, "kills_heavy": 0, "upgrades_taken": 0}
 
 
 func record_kill(weapon: StringName) -> void:
+	total_kills += 1
 	if weapon == &"heavy":
 		stats["kills_heavy"] += 1
 	else:
 		stats["kills_rapid"] += 1
 
 
+func record_run_end(play_sec: float, boss_kills: int) -> void:
+	total_play_sec += play_sec
+	total_boss_kills += boss_kills
+	total_runs += 1
+	_save()
+
+
+## 键位重映射：写 ProjectSettings 输入映射（运行时生效）
+func set_key_bind(action: StringName, physical_keycode: int) -> void:
+	key_binds[action] = physical_keycode
+	_apply_key_binds()
+	_save()
+
+
+func _apply_key_binds() -> void:
+	for action: StringName in key_binds:
+		var keycode: int = key_binds[action]
+		if keycode <= 0 or not InputMap.has_action(action):
+			continue
+		InputMap.action_erase_events(action)
+		var ev := InputEventKey.new()
+		ev.physical_keycode = keycode as Key
+		InputMap.action_add_event(action, ev)
+
+
 func check_combat_achievements() -> Array[StringName]:
 	var newly: Array[StringName] = []
 	if stats["kills_rapid"] >= 10 and stats["kills_heavy"] >= 10:
-		newly.append(_grant(&"weapon_master"))
+		if grant(&"weapon_master"):
+			newly.append(&"weapon_master")
 	return newly
 
 
 func grant(id: StringName) -> bool:
 	if not ACHIEVEMENTS.has(id) or unlocked.has(id):
 		return false
-	unlocked[id] = Time.get_unix_time_from_system()
+	unlocked[id] = true
 	_save()
 	return true
-
-
-func _grant(id: StringName) -> StringName:
-	if grant(id):
-		return id
-	return &""
 
 
 func submit_score(score: int) -> bool:
@@ -69,20 +102,43 @@ func submit_score(score: int) -> bool:
 	return false
 
 
+## 兼容读取：未知字段保留、缺省字段给默认值
 func _load() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
 	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if file:
-		var data: Dictionary = file.get_var()
-		high_score = int(data.get("high_score", 0))
-		var saved_unlocked: Dictionary = data.get("unlocked", {})
-		for id: Variant in saved_unlocked.keys():
-			if ACHIEVEMENTS.has(id):
-				unlocked[id] = true
+	if file == null:
+		return
+	var data: Dictionary = file.get_var()
+	var version: int = int(data.get("version", 1))
+	high_score = int(data.get("high_score", 0))
+	var saved_unlocked: Dictionary = data.get("unlocked", {})
+	for id: Variant in saved_unlocked.keys():
+		if ACHIEVEMENTS.has(id):
+			unlocked[id] = true
+	if version >= 2:
+		var st: Dictionary = data.get("stats_total", {})
+		total_kills = int(st.get("kills", 0))
+		total_boss_kills = int(st.get("boss_kills", 0))
+		total_play_sec = float(st.get("play_sec", 0.0))
+		total_runs = int(st.get("runs", 0))
+		var binds: Dictionary = data.get("key_binds", {})
+		for a: Variant in binds.keys():
+			key_binds[StringName(a)] = int(binds[a])
 
 
 func _save() -> void:
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file:
-		file.store_var({"high_score": high_score, "unlocked": unlocked})
+		file.store_var({
+			"version": SAVE_VERSION,
+			"high_score": high_score,
+			"unlocked": unlocked,
+			"stats_total": {
+				"kills": total_kills,
+				"boss_kills": total_boss_kills,
+				"play_sec": total_play_sec,
+				"runs": total_runs,
+			},
+			"key_binds": key_binds,
+		})

@@ -23,11 +23,13 @@ func _ready() -> void:
 	_pad_player = AudioStreamPlayer.new()
 	_pad_player.stream = _synthesize_pad()
 	_pad_player.volume_db = linear_to_db(1.0)
+	_pad_player.bus = &"BGM"
 	add_child(_pad_player)
 
 	_rhythm_player = AudioStreamPlayer.new()
 	_rhythm_player.stream = _synthesize_rhythm()
 	_rhythm_player.volume_db = linear_to_db(1.0)
+	_rhythm_player.bus = &"BGM"
 	add_child(_rhythm_player)
 
 	play()

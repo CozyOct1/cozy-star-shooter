@@ -26,6 +26,14 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# 磁力升级生效时被玩家吸附
+	var player := get_tree().current_scene.get_node_or_null("Player") as Player
+	if player != null and player.magnet:
+		var dist := global_position.distance_to(player.global_position)
+		if dist < player.MAGNET_RADIUS:
+			var pull := (player.global_position - global_position).normalized() * 420.0 * delta
+			position += pull
+			return
 	position.y += speed * delta
 	if position.y > get_viewport_rect().size.y + 40.0:
 		queue_free()

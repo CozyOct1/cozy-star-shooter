@@ -192,6 +192,87 @@ text = "已暂停 — 按 Esc 继续"
 horizontal_alignment = 1
 vertical_alignment = 1
 
+[node name="LevelUpPanel" type="Control" parent="UI"]
+unique_name_in_owner = true
+process_mode = 3
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Dim" type="ColorRect" parent="UI/LevelUpPanel"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.05, 0.05, 0.12, 0.75)
+
+[node name="Center" type="CenterContainer" parent="UI/LevelUpPanel"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Box" type="VBoxContainer" parent="UI/LevelUpPanel/Center"]
+theme_override_constants/separation = 20
+alignment = 1
+
+[node name="Title" type="Label" parent="UI/LevelUpPanel/Center/Box"]
+theme_override_font_sizes/font_size = 40
+theme_override_colors/font_color = Color(0.5, 1.0, 0.7, 1)
+text = "⬆ 波次清空 — 选择一项升级"
+horizontal_alignment = 1
+
+[node name="Choices" type="HBoxContainer" parent="UI/LevelUpPanel/Center/Box"]
+unique_name_in_owner = true
+theme_override_constants/separation = 24
+alignment = 1
+
+[node name="StatsLabel" type="Label" parent="UI"]
+unique_name_in_owner = true
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -450.0
+offset_top = -36.0
+offset_right = 450.0
+offset_bottom = -6.0
+theme_override_font_sizes/font_size = 18
+modulate = Color(1.0, 1.0, 1.0, 0.75)
+text = ""
+horizontal_alignment = 1
+
+[node name="VersionLabel" type="Label" parent="UI"]
+unique_name_in_owner = true
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -90.0
+offset_top = -30.0
+offset_right = -8.0
+offset_bottom = -4.0
+theme_override_font_sizes/font_size = 16
+modulate = Color(1.0, 1.0, 1.0, 0.5)
+text = "v0.3.0"
+
+[node name="TempWeaponLabel" type="Label" parent="UI"]
+unique_name_in_owner = true
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -200.0
+offset_top = -100.0
+offset_right = 200.0
+offset_bottom = -64.0
+theme_override_font_sizes/font_size = 22
+theme_override_colors/font_color = Color(0.6, 0.9, 1.0, 1)
+text = ""
+horizontal_alignment = 1
+
 [node name="TitlePanel" type="Control" parent="UI"]
 unique_name_in_owner = true
 anchors_preset = 15
@@ -222,7 +303,7 @@ horizontal_alignment = 1
 [node name="Subtitle" type="Label" parent="UI/TitlePanel/Center/Box"]
 theme_override_font_sizes/font_size = 24
 modulate = Color(1.0, 1.0, 1.0, 0.8)
-text = "WASD / 方向键 / 左摇杆移动 · 空格或 A 射击 · Q 切换主炮 · Esc 暂停 · M 静音"
+text = "WASD 移动 · 空格射击 · Q 切炮 · Esc 暂停 · M 静音 · F11 全屏 · [ ] BGM · - = 音效"
 horizontal_alignment = 1
 
 [node name="DifficultyLabel" type="Label" parent="UI/TitlePanel/Center/Box"]

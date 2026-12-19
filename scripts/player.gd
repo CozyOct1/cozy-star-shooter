@@ -7,28 +7,43 @@ signal health_changed(hp: int)
 signal died
 signal buff_changed(spread_left: float, spread_level: int)  # spread_left<0 表示无散弹
 signal weapon_changed(weapon: StringName)
+signal temp_weapon_changed(weapon: StringName, left: float)  # left<0 表示临时武器结束
 
-const SPEED: float = 420.0
+const BASE_SPEED: float = 420.0
 const MARGIN: float = 24.0
 const MAX_HP: int = 3
 const INVINCIBLE_TIME: float = 1.0
 
 const BulletScene: PackedScene = preload("res://scenes/bullet.tscn")
 
-## 主炮：rapid 速射（0.16s 单发）/ heavy 重炮（0.5s 大弹，2 伤害）
+## 永久主炮：rapid 速射 / heavy 重炮
 const WEAPONS: Dictionary = {
 	&"rapid": {"interval": 0.16, "damage": 1, "scale": 1.0},
 	&"heavy": {"interval": 0.5, "damage": 2, "scale": 2.2},
 }
+## 临时武器（升级三选一可获得）：laser 穿透激光 / missile 追踪导弹
+const TEMP_WEAPONS: Dictionary = {
+	&"laser": {"interval": 0.3, "damage": 1, "scale": 1.0, "mode": 1},
+	&"missile": {"interval": 0.35, "damage": 3, "scale": 1.4, "mode": 2},
+}
+const TEMP_WEAPON_DURATION: float = 12.0
 const SPREAD_DURATION: float = 10.0
 const SPREAD_MAX_LEVEL: int = 2
 const SHIELD_COLOR: Color = Color(0.35, 0.7, 1.0, 0.5)
+## 局内成长系数（升级面板加成）
+const MAGNET_RADIUS: float = 170.0
 
 var hp: int = MAX_HP
 var has_shield: bool = false
 var weapon: StringName = &"rapid"
 var spread_level: int = 0  # 0=无 1=三向 2=五向
+var damage_mul: float = 1.0
+var fire_rate_mul: float = 1.0
+var speed_mul: float = 1.0
+var magnet: bool = false
 var _spread_timer: float = 0.0
+var _temp_weapon: StringName = &""
+var _temp_weapon_timer: float = 0.0
 
 var _fire_cooldown: float = 0.0
 var _invincible_timer: float = 0.0
@@ -44,7 +59,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	var direction := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
-	velocity = direction * SPEED
+	velocity = direction * BASE_SPEED * speed_mul
 	move_and_slide()
 	position = position.clamp(_arena.position, _arena.end)
 
@@ -59,10 +74,15 @@ func _physics_process(delta: float) -> void:
 		_spread_timer -= delta
 		if _spread_timer <= 0.0:
 			spread_level = 0
-		elif int(_spread_timer) % 2 == 0 and int(_spread_timer + delta) % 2 != 0:
-			buff_changed.emit(_spread_timer, spread_level)
-		else:
-			buff_changed.emit(_spread_timer, spread_level)
+		buff_changed.emit(maxf(_spread_timer, -1.0), spread_level)
+
+	# 临时武器倒计时
+	if _temp_weapon_timer > 0.0:
+		_temp_weapon_timer -= delta
+		temp_weapon_changed.emit(_temp_weapon, _temp_weapon_timer)
+		if _temp_weapon_timer <= 0.0:
+			_temp_weapon = &""
+			temp_weapon_changed.emit(&"", -1.0)
 
 	_fire_cooldown -= delta
 	if Input.is_action_just_pressed(&"switch_weapon"):
@@ -74,7 +94,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _shoot() -> void:
-	_fire_cooldown = float(WEAPONS[weapon]["interval"])
+	var active: StringName = _temp_weapon if _temp_weapon != &"" else weapon
+	var cfg: Dictionary = TEMP_WEAPONS[active] if TEMP_WEAPONS.has(active) else WEAPONS[weapon]
+	_fire_cooldown = float(cfg["interval"]) / fire_rate_mul
 	var dirs: Array
 	if spread_level >= 2:
 		dirs = [-0.42, -0.21, 0.0, 0.21, 0.42]
@@ -85,9 +107,37 @@ func _shoot() -> void:
 	for angle: Variant in dirs:
 		var bullet := BulletScene.instantiate()
 		bullet.direction = Vector2.UP.rotated(angle)
-		bullet.damage = int(WEAPONS[weapon]["damage"])
-		bullet.scale = Vector2.ONE * float(WEAPONS[weapon]["scale"])
+		bullet.damage = int(ceili(float(cfg["damage"]) * damage_mul))
+		bullet.scale = Vector2.ONE * float(cfg["scale"])
+		if TEMP_WEAPONS.has(active):
+			bullet.mode = cfg["mode"]
 		fired.emit(bullet)
+
+
+## 升级面板调用
+func apply_upgrade(id: StringName) -> void:
+	match id:
+		&"up_damage":
+			damage_mul += 0.35
+		&"up_fire_rate":
+			fire_rate_mul += 0.2
+		&"up_speed":
+			speed_mul += 0.15
+		&"up_laser":
+			_temp_weapon = &"laser"
+			_temp_weapon_timer = TEMP_WEAPON_DURATION
+			temp_weapon_changed.emit(_temp_weapon, _temp_weapon_timer)
+		&"up_missile":
+			_temp_weapon = &"missile"
+			_temp_weapon_timer = TEMP_WEAPON_DURATION
+			temp_weapon_changed.emit(_temp_weapon, _temp_weapon_timer)
+		&"up_spread":
+			if spread_level < SPREAD_MAX_LEVEL:
+				spread_level += 1
+				_spread_timer = maxf(_spread_timer, SPREAD_DURATION)
+				buff_changed.emit(_spread_timer, spread_level)
+		&"up_magnet":
+			magnet = true
 
 
 func apply_pickup(type: StringName) -> void:
@@ -162,6 +212,15 @@ func heal_full() -> void:
 	spread_level = 0
 	_spread_timer = 0.0
 	has_shield = false
+	damage_mul = 1.0
+	fire_rate_mul = 1.0
+	speed_mul = 1.0
+	magnet = false
+	_temp_weapon = &""
+	_temp_weapon_timer = 0.0
+	weapon = &"rapid"
+	weapon_changed.emit(weapon)
+	temp_weapon_changed.emit(&"", -1.0)
 	_update_shield_visual()
 	health_changed.emit(hp)
 	buff_changed.emit(-1.0, 0)

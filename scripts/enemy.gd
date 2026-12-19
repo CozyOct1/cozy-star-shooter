@@ -19,6 +19,8 @@ var speed: float = 140.0
 var hp: int = 1
 var fire_interval: float = 0.0  # >0 才会开火
 var target: Node2D = null
+var elite: bool = false  # 精英怪：2 倍血、发光轮廓、必掉道具
+var wave_level: int = 1  # 由 main 设置；grunt 在 4 波后才开始偶尔开火
 
 var _time: float = 0.0
 var _base_x: float = 0.0
@@ -56,8 +58,21 @@ func _ready() -> void:
 	_time = randf() * TAU
 	_amplitude = randf_range(40.0, 90.0)
 	_frequency = randf_range(1.2, 2.4)
-	_fire_timer = fire_interval
+	_fire_timer = fire_interval if fire_interval > 0.0 else randf_range(2.0, 3.5)
 	_sprite.color = COLORS.get(type, Color.WHITE)
+	if elite:
+		hp *= 2
+		score_value *= 3
+		# 发光轮廓
+		var glow := Line2D.new()
+		glow.name = "EliteGlow"
+		glow.width = 2.5
+		glow.default_color = Color(1.0, 0.85, 0.3, 0.9)
+		var pts := PackedVector2Array()
+		for i: int in 33:
+			pts.append(Vector2.from_angle(TAU * i / 32.0) * 34.0)
+		glow.points = pts
+		add_child(glow)
 	area_entered.connect(_on_area_entered)
 	body_entered.connect(_on_body_entered)
 
@@ -72,14 +87,41 @@ func _physics_process(delta: float) -> void:
 	var freq := _frequency * (2.5 if type == &"weaver" else 1.0)
 	position.x = _base_x + sin(_time * freq) * amp
 
-	if fire_interval > 0.0 and target != null:
-		_fire_timer -= delta
-		if _fire_timer <= 0.0:
-			_fire_timer = fire_interval
-			_fire_at_player()
+	if target != null:
+		if fire_interval > 0.0:
+			# heavy：瞄准玩家
+			_fire_timer -= delta
+			if _fire_timer <= 0.0:
+				_fire_timer = fire_interval
+				_fire_at_player()
+		elif type == &"weaver":
+			# weaver：定期向下散 3 发
+			_fire_timer -= delta
+			if _fire_timer <= 0.0:
+				_fire_timer = randf_range(2.4, 3.6)
+				_fire_scatter(3, 0.5)
+		elif type == &"grunt" and wave_level >= 4:
+			# grunt：4 波后偶尔一发直线弹
+			_fire_timer -= delta
+			if _fire_timer <= 0.0:
+				_fire_timer = randf_range(4.5, 7.5)
+				_fire_scatter(1, 0.0)
 
 	if position.y > get_viewport_rect().size.y + 60.0:
 		queue_free()
+
+
+func _fire_scatter(count: int, total_spread: float) -> void:
+	if target == null or _dead:
+		return
+	for i: int in count:
+		var angle := PI / 2.0  # 朝下
+		if count > 1:
+			angle += lerpf(-total_spread, total_spread, float(i) / float(count - 1))
+		var bullet: EnemyBullet = EnemyBulletScene.instantiate()
+		bullet.velocity = Vector2.from_angle(angle) * 190.0
+		bullet.global_position = global_position + Vector2(0.0, 24.0)
+		get_tree().current_scene.get_node("EnemyBullets").add_child(bullet)
 
 
 func _fire_at_player() -> void:
