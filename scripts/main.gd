@@ -45,6 +45,11 @@ var _shake_strength: float = 0.0
 var _boss_round: int = 0
 var _run_play_sec: float = 0.0
 var _run_boss_kills: int = 0
+var _run_kills: int = 0
+var _max_combo: int = 0
+var _prev_hp: int = 3
+var _hitstop_until: int = 0
+var _damage_flash: ColorRect = null
 var _levelup_pending: bool = false
 
 ## 死亡回放：录制玩家轨迹，结算画面循环重播
@@ -135,6 +140,17 @@ func _apply_hud_theme() -> void:
 
 func _ready() -> void:
 	_rng.randomize()
+	Engine.time_scale = 1.0  # 防止上次场景重载残留顿帧
+	# 受击红闪层（放在 UI 层最底，位于 HUD 之下）
+	_damage_flash = ColorRect.new()
+	_damage_flash.name = "DamageFlash"
+	_damage_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_damage_flash.color = Color(1.0, 0.15, 0.2, 0.0)
+	_damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$UI.add_child(_damage_flash)
+	$UI.move_child(_damage_flash, 0)
+	# 应用存档里的音量设置
+	_apply_saved_audio()
 	_player.fired.connect(_on_player_fired)
 	_player.died.connect(_on_player_died)
 	_player.health_changed.connect(_on_player_health_changed)
@@ -168,6 +184,8 @@ func _ready() -> void:
 	$UI/TitlePanel/Center/Box/HighScore.text = \
 		"最高分 %d" % GameState.high_score if GameState.high_score > 0 else "首次挑战"
 	_version_label.text = VERSION_STRING
+	_pause_label.text = "已暂停 — 按 Esc 继续
+M 静音 · F11 全屏 · [ ] / - = 调音量"
 	_update_difficulty_label()
 	_update_stats_label()
 	_apply_hud_theme()
@@ -353,6 +371,10 @@ func _start_game() -> void:
 	_state = State.PLAYING
 	get_tree().paused = false
 	GameState.reset_run_stats()
+	_run_kills = 0
+	_max_combo = 0
+	_prev_hp = 3
+	Engine.time_scale = 1.0
 	_player.visible = true
 	_player.process_mode = Node.PROCESS_MODE_INHERIT
 	_player.heal_full()
@@ -365,6 +387,9 @@ func _start_game() -> void:
 
 
 func _process(delta: float) -> void:
+	# 顿帧恢复（真实时间）
+	if Engine.time_scale < 1.0 and Time.get_ticks_msec() >= _hitstop_until:
+		Engine.time_scale = 1.0
 	if _state == State.GAME_OVER:
 		_process_replay(delta)
 		return
@@ -559,6 +584,10 @@ func _on_boss_defeated(score_value: int, at: Vector2, boss_variant: StringName) 
 	_shake(12.0)
 	_run_boss_kills += 1
 	_spawn_popup(at, "+%d" % score_value, Color(1.0, 0.85, 0.4))
+	_hit_stop(0.12)
+	# Boss 保底掉落：护盾 + 回血各一（延迟到帧末，避免物理回调改树）
+	_add_pickup.call_deferred(at + Vector2(-36.0, 0.0), &"shield")
+	_add_pickup.call_deferred(at + Vector2(36.0, 0.0), &"heal")
 	# 成就：首杀 Boss / 无伤击杀
 	var newly: Array[StringName] = []
 	if GameState.grant(&"first_boss"):
@@ -610,9 +639,9 @@ func _maybe_drop_pickup(at: Vector2, force: bool = false) -> void:
 		_add_pickup.call_deferred(at)
 
 
-func _add_pickup(at: Vector2) -> void:
+func _add_pickup(at: Vector2, forced_type: StringName = &"") -> void:
 	var pickup: Pickup = PickupScene.instantiate()
-	pickup.type = PICKUP_TYPES[_rng.randi() % PICKUP_TYPES.size()]
+	pickup.type = forced_type if forced_type != &"" else PICKUP_TYPES[_rng.randi() % PICKUP_TYPES.size()]
 	pickup.global_position = at
 	_effects.add_child(pickup)
 
@@ -630,6 +659,8 @@ func _on_player_fired(bullet: Node) -> void:
 func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2) -> void:
 	# Combo：连续击杀 +1，倍率 = 1 + combo/10（封顶 x5）
 	_combo += 1
+	_run_kills += 1
+	_max_combo = maxi(_max_combo, _combo)
 	var is_elite := score_value >= 30 and type != &"heavy"  # elite 分数 x3
 	GameState.record_kill(_player.weapon)
 	var multiplier := minf(1.0 + float(_combo) / 10.0, 5.0)
@@ -640,6 +671,8 @@ func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2) -> voi
 	Sfx.play(&"explosion", 0.1)
 	_shake(4.0 if type == &"heavy" else 2.0)
 	_spawn_explosion(at, type == &"heavy" or is_elite)
+	if type == &"heavy" or is_elite:
+		_hit_stop(0.05)  # 重型击杀顿帧
 	# 成就：50 连杀
 	if _combo >= 50 and GameState.grant(&"combo_50"):
 		_announce_achievement(&"combo_50")
@@ -652,8 +685,20 @@ func _on_player_health_changed(hp: int) -> void:
 	_hp_label.text = "❤".repeat(maxi(hp, 0))
 	_combo = 0  # 受击清 combo
 	_combo_label.text = ""
+	# 掉血时红闪 + 顿帧
+	if hp < _prev_hp:
+		_damage_flash.color = Color(1.0, 0.15, 0.2, 0.3)
+		var tw := _damage_flash.create_tween()
+		tw.tween_property(_damage_flash, "color:a", 0.0, 0.3)
 	Sfx.play(&"hit", 0.05)
 	_shake(6.0)
+	_prev_hp = hp
+
+
+## 顿帧：短暂放慢时间（真实时间计时恢复，避免计时器也被拖慢）
+func _hit_stop(duration: float = 0.05) -> void:
+	Engine.time_scale = 0.2
+	_hitstop_until = Time.get_ticks_msec() + int(duration * 1000.0)
 
 
 func _on_buff_changed(spread_left: float, spread_level: int) -> void:
@@ -685,13 +730,24 @@ func _set_muted(muted: bool) -> void:
 	AudioServer.set_bus_mute(master, muted)
 
 
-## 音量分离：M 切整体静音；[ ] 调 BGM 音量；- = 调音效音量（游玩中与标题都可）
+## 音量分离：M 切整体静音；[ ] 调 BGM 音量；- = 调音效音量（持久化到存档）
 func _adjust_bus_volume(bus_name: String, delta_db: float) -> void:
 	var idx := AudioServer.get_bus_index(bus_name)
 	if idx < 0:
 		return
-	AudioServer.set_bus_volume_db(idx, clampf(AudioServer.get_bus_volume_db(idx) + delta_db, -40.0, 6.0))
+	var new_db := clampf(AudioServer.get_bus_volume_db(idx) + delta_db, -40.0, 6.0)
+	AudioServer.set_bus_volume_db(idx, new_db)
 	AudioServer.set_bus_mute(idx, false)
+	GameState.set_audio_volume(bus_name, new_db)
+
+
+func _apply_saved_audio() -> void:
+	var bgm_idx := AudioServer.get_bus_index("BGM")
+	var sfx_idx := AudioServer.get_bus_index("SFX")
+	if bgm_idx >= 0:
+		AudioServer.set_bus_volume_db(bgm_idx, GameState.bgm_volume_db)
+	if sfx_idx >= 0:
+		AudioServer.set_bus_volume_db(sfx_idx, GameState.sfx_volume_db)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -717,11 +773,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _on_player_died() -> void:
 	_state = State.GAME_OVER
+	Engine.time_scale = 1.0
 	_combo = 0
 	_combo_label.text = ""
 	_buff_label.text = ""
 	_weapon_label.visible = false
 	_low_hp_rect.color = Color(1.0, 0.1, 0.15, 0.0)
+	_damage_flash.color = Color(1.0, 0.15, 0.2, 0.0)
 	_spawn_explosion(_player.global_position, true)
 	Sfx.play(&"explosion", 0.0)
 	Sfx.play(&"game_over")
@@ -736,7 +794,9 @@ func _on_player_died() -> void:
 	var is_record: bool = GameState.submit_score(_score)
 	GameState.record_run_end(_run_play_sec, _run_boss_kills)
 	_new_record_label.visible = is_record and _score > 0
-	_final_score_label.text = "得分：%d（WAVE %d）" % [_score, _wave_index]
+	_final_score_label.text = "得分：%d（WAVE %d）\n击杀 %d · 最高连杀 %d · 升级 %d" % [
+		_score, _wave_index, _run_kills, _max_combo, int(GameState.stats["upgrades_taken"]),
+	]
 	_high_label.text = "最高分 %d" % GameState.high_score
 	_high_label.visible = true
 	$UI/GameOverPanel/Center/Box/HighLabel.text = "最高分 %d" % GameState.high_score

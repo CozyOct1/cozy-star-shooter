@@ -1,8 +1,8 @@
 extends Node
 ## GameState —— 存档 autoload（user://）。版本化结构：新字段对旧档兼容，未知字段保留。
-## v1: high_score, unlocked；v2: + stats_total, settings
+## v1: high_score, unlocked；v2: + stats_total, key_binds；v3: + audio 音量设置
 
-const SAVE_VERSION: int = 2
+const SAVE_VERSION: int = 3
 const SAVE_PATH: String = "user://highscore.save"
 
 ## 成就定义：id -> {名称, 描述}
@@ -28,6 +28,10 @@ var total_runs: int = 0
 ## 键位重映射：action -> 物理键码（0 表示未重映射，用默认）
 var key_binds: Dictionary = {}  # StringName -> int
 
+## 音量设置（dB）：BGM / SFX 总线
+var bgm_volume_db: float = 0.0
+var sfx_volume_db: float = 0.0
+
 ## 单局统计（成就判定用）
 var stats: Dictionary = {
 	"kills_rapid": 0,
@@ -39,6 +43,14 @@ var stats: Dictionary = {
 func _ready() -> void:
 	_load()
 	_apply_key_binds()
+
+
+func set_audio_volume(bus_name: String, db: float) -> void:
+	if bus_name == "BGM":
+		bgm_volume_db = db
+	else:
+		sfx_volume_db = db
+	_save()
 
 
 func reset_run_stats() -> void:
@@ -128,6 +140,10 @@ func _load() -> void:
 		var binds: Dictionary = data.get("key_binds", {})
 		for a: Variant in binds.keys():
 			key_binds[StringName(a)] = int(binds[a])
+	if version >= 3:
+		var audio: Dictionary = data.get("audio", {})
+		bgm_volume_db = float(audio.get("bgm_db", 0.0))
+		sfx_volume_db = float(audio.get("sfx_db", 0.0))
 
 
 func _save() -> void:
@@ -144,4 +160,5 @@ func _save() -> void:
 				"runs": total_runs,
 			},
 			"key_binds": key_binds,
+			"audio": {"bgm_db": bgm_volume_db, "sfx_db": sfx_volume_db},
 		})

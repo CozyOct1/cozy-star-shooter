@@ -6,7 +6,6 @@ signal damaged(current_hp: int, max_hp: int)
 signal defeated(score_value: int, at: Vector2, boss_variant: StringName)
 
 const EnemyBulletScene: PackedScene = preload("res://scenes/enemy_bullet.tscn")
-const PICKUP_SCENE: PackedScene = preload("res://scenes/pickup.tscn")
 const UFO_TEX: Texture2D = preload("res://assets/ai/boss.png")
 
 const PHASE_DURATION: float = 3.0  # 每种弹幕持续秒数
@@ -191,12 +190,7 @@ func take_hit(damage: int = 1) -> void:
 
 func _defeated() -> void:
 	_dead = true
-	# 掉落保底道具：护盾 + 回血各一
-	for type: StringName in [&"shield", &"heal"]:
-		var pickup: Pickup = PICKUP_SCENE.instantiate()
-		pickup.type = type
-		pickup.global_position = global_position + Vector2(randf_range(-40, 40), 0)
-		get_tree().current_scene.get_node("Effects").add_child(pickup)
+	# 保底道具（护盾 + 回血）由 main 在 defeated 回调里延迟生成，避免物理回调中改树
 	defeated.emit(score_value, global_position, variant)
 	queue_free()
 
