@@ -72,10 +72,13 @@ func _apply_key_binds() -> void:
 		var keycode: int = key_binds[action]
 		if keycode <= 0 or not InputMap.has_action(action):
 			continue
-		InputMap.action_erase_events(action)
-		var ev := InputEventKey.new()
-		ev.physical_keycode = keycode as Key
-		InputMap.action_add_event(action, ev)
+		# 只替换键盘事件，保留手柄绑定
+		for ev: InputEvent in InputMap.action_get_events(action):
+			if ev is InputEventKey:
+				InputMap.action_erase_event(action, ev)
+		var new_ev := InputEventKey.new()
+		new_ev.physical_keycode = keycode as Key
+		InputMap.action_add_event(action, new_ev)
 
 
 func check_combat_achievements() -> Array[StringName]:

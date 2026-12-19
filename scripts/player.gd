@@ -41,6 +41,9 @@ var damage_mul: float = 1.0
 var fire_rate_mul: float = 1.0
 var speed_mul: float = 1.0
 var magnet: bool = false
+var magnet_level: int = 0
+var laser_level: int = 0
+var missile_level: int = 0
 var _spread_timer: float = 0.0
 var _temp_weapon: StringName = &""
 var _temp_weapon_timer: float = 0.0
@@ -136,11 +139,25 @@ func _shoot() -> void:
 	for angle: Variant in dirs:
 		var bullet := BulletScene.instantiate()
 		bullet.direction = Vector2.UP.rotated(angle)
-		bullet.damage = int(ceili(float(cfg["damage"]) * damage_mul))
+		bullet.damage = int(ceili(float(cfg["damage"]) * damage_mul * _temp_damage_mult(active)))
 		bullet.scale = Vector2.ONE * float(cfg["scale"])
 		if TEMP_WEAPONS.has(active):
 			bullet.mode = cfg["mode"]
 		fired.emit(bullet)
+
+
+## 临时武器重复强化：每级 +50% 伤害
+func _temp_damage_mult(active: StringName) -> float:
+	if active == &"laser":
+		return 1.0 + 0.5 * maxi(laser_level - 1, 0)
+	elif active == &"missile":
+		return 1.0 + 0.5 * maxi(missile_level - 1, 0)
+	return 1.0
+
+
+## 磁力场有效半径（等级越高范围越大）
+func magnet_radius() -> float:
+	return MAGNET_RADIUS * (1.0 + 0.35 * maxi(magnet_level - 1, 0))
 
 
 ## 升级面板调用
@@ -153,12 +170,14 @@ func apply_upgrade(id: StringName) -> void:
 		&"up_speed":
 			speed_mul += 0.15
 		&"up_laser":
+			laser_level += 1
 			_temp_weapon = &"laser"
-			_temp_weapon_timer = TEMP_WEAPON_DURATION
+			_temp_weapon_timer = TEMP_WEAPON_DURATION + 6.0 * (laser_level - 1)
 			temp_weapon_changed.emit(_temp_weapon, _temp_weapon_timer)
 		&"up_missile":
+			missile_level += 1
 			_temp_weapon = &"missile"
-			_temp_weapon_timer = TEMP_WEAPON_DURATION
+			_temp_weapon_timer = TEMP_WEAPON_DURATION + 6.0 * (missile_level - 1)
 			temp_weapon_changed.emit(_temp_weapon, _temp_weapon_timer)
 		&"up_spread":
 			if spread_level < SPREAD_MAX_LEVEL:
@@ -167,6 +186,7 @@ func apply_upgrade(id: StringName) -> void:
 				buff_changed.emit(_spread_timer, spread_level)
 		&"up_magnet":
 			magnet = true
+			magnet_level += 1
 
 
 func apply_pickup(type: StringName) -> void:
@@ -245,6 +265,9 @@ func heal_full() -> void:
 	fire_rate_mul = 1.0
 	speed_mul = 1.0
 	magnet = false
+	magnet_level = 0
+	laser_level = 0
+	missile_level = 0
 	_temp_weapon = &""
 	_temp_weapon_timer = 0.0
 	weapon = &"rapid"

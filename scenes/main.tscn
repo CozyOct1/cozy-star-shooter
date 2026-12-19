@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
 [ext_resource type="Texture2D" path="res://assets/ai/player_ship.png" id="7_ship"]
 [ext_resource type="Texture2D" path="res://assets/ai/space_bg.jpg" id="8_bg"]
+[ext_resource type="Texture2D" path="res://assets/ai/logo.png" id="9_logo"]
+[ext_resource type="Texture2D" path="res://assets/ai/ui_panel.png" id="10_panel"]
 [ext_resource type="Script" path="res://scripts/main.gd" id="4_main"]
 [ext_resource type="Script" path="res://scripts/pause_handler.gd" id="5_pause"]
 [ext_resource type="Script" path="res://scripts/starfield.gd" id="6_star"]
@@ -232,6 +234,20 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 color = Color(0.05, 0.05, 0.12, 0.75)
 
+[node name="PanelFrame" type="TextureRect" parent="UI/LevelUpPanel"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -215.0
+offset_top = -300.0
+offset_right = 215.0
+offset_bottom = 300.0
+texture = ExtResource("10_panel")
+expand_mode = 1
+stretch_mode = 5
+
 [node name="Center" type="CenterContainer" parent="UI/LevelUpPanel"]
 anchors_preset = 15
 anchor_right = 1.0
@@ -242,14 +258,14 @@ theme_override_constants/separation = 20
 alignment = 1
 
 [node name="Title" type="Label" parent="UI/LevelUpPanel/Center/Box"]
-theme_override_font_sizes/font_size = 40
+theme_override_font_sizes/font_size = 24
 theme_override_colors/font_color = Color(0.5, 1.0, 0.7, 1)
-text = "⬆ 波次清空 — 选择一项升级"
+text = "⬆ 波次清空 · 选择一项升级"
 horizontal_alignment = 1
 
-[node name="Choices" type="HBoxContainer" parent="UI/LevelUpPanel/Center/Box"]
+[node name="Choices" type="VBoxContainer" parent="UI/LevelUpPanel/Center/Box"]
 unique_name_in_owner = true
-theme_override_constants/separation = 24
+theme_override_constants/separation = 14
 alignment = 1
 
 [node name="StatsLabel" type="Label" parent="UI"]
@@ -281,7 +297,7 @@ offset_right = -8.0
 offset_bottom = -4.0
 theme_override_font_sizes/font_size = 16
 modulate = Color(1.0, 1.0, 1.0, 0.5)
-text = "v0.4.0"
+text = "v0.5.0"
 
 [node name="TempWeaponLabel" type="Label" parent="UI"]
 unique_name_in_owner = true
@@ -320,16 +336,16 @@ anchor_bottom = 1.0
 theme_override_constants/separation = 20
 alignment = 1
 
-[node name="Title" type="Label" parent="UI/TitlePanel/Center/Box"]
-theme_override_font_sizes/font_size = 72
-theme_override_colors/font_color = Color(0.35, 0.7, 1.0, 1)
-text = "星 际 射 手"
-horizontal_alignment = 1
+[node name="Title" type="TextureRect" parent="UI/TitlePanel/Center/Box"]
+custom_minimum_size = Vector2(560, 297)
+texture = ExtResource("9_logo")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="Subtitle" type="Label" parent="UI/TitlePanel/Center/Box"]
 theme_override_font_sizes/font_size = 24
 modulate = Color(1.0, 1.0, 1.0, 0.8)
-text = "WASD 移动 · 空格射击 · Q 切炮 · Esc 暂停 · M 静音 · F11 全屏 · [ ] BGM · - = 音效"
+text = "WASD 移动 · 空格射击 · Q 切炮 · Esc 暂停 · M 静音 · F11 全屏 · O 改键"
 horizontal_alignment = 1
 
 [node name="DifficultyLabel" type="Label" parent="UI/TitlePanel/Center/Box"]
@@ -369,6 +385,20 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 color = Color(0.0, 0.0, 0.0, 0.55)
+
+[node name="PanelFrame" type="TextureRect" parent="UI/GameOverPanel"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -215.0
+offset_top = -300.0
+offset_right = 215.0
+offset_bottom = 300.0
+texture = ExtResource("10_panel")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="Center" type="CenterContainer" parent="UI/GameOverPanel"]
 anchors_preset = 15

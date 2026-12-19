@@ -16,7 +16,7 @@ const WAVES: Array = [
 ]
 const WAVE_REST_SEC: float = 3.0
 const BOSS_EVERY_N_WAVES: int = 3
-const VERSION_STRING: String = "v0.4.0"
+const VERSION_STRING: String = "v0.5.0"
 
 const PICKUP_DROP_CHANCE: float = 0.12
 const PICKUP_TYPES: Array[Variant] = [&"spread", &"shield", &"heal"]
@@ -27,10 +27,10 @@ const UPGRADES: Dictionary = {
 	&"up_damage": {"name": "强化弹头", "desc": "伤害 +35%"},
 	&"up_fire_rate": {"name": "射速芯片", "desc": "射速 +20%"},
 	&"up_speed": {"name": "推进器", "desc": "移速 +15%"},
-	&"up_laser": {"name": "激光透镜", "desc": "穿透激光 12 秒"},
-	&"up_missile": {"name": "追踪弹舱", "desc": "追踪导弹 12 秒"},
+	&"up_laser": {"name": "激光透镜", "desc": "穿透激光 12 秒（重复叠加伤害与时长）"},
+	&"up_missile": {"name": "追踪弹舱", "desc": "追踪导弹 12 秒（重复叠加伤害与时长）"},
 	&"up_spread": {"name": "散弹组件", "desc": "散弹 +1 级（或续时）"},
-	&"up_magnet": {"name": "磁力场", "desc": "自动吸附道具（本局）"},
+	&"up_magnet": {"name": "磁力场", "desc": "自动吸附道具（重复扩大范围）"},
 }
 
 var _score: int = 0
@@ -46,6 +46,24 @@ var _boss_round: int = 0
 var _run_play_sec: float = 0.0
 var _run_boss_kills: int = 0
 var _levelup_pending: bool = false
+
+## 死亡回放：录制玩家轨迹，结算画面循环重播
+const REPLAY_SAMPLE_SEC: float = 0.08
+var _replay_samples: Array[Vector2] = []
+var _replay_timer: float = 0.0
+var _ghost: Sprite2D = null
+var _ghost_t: float = 0.0
+
+## 键位重映射界面
+const KEYMAP_ACTIONS: Array = [
+	["move_left", "左移"], ["move_right", "右移"], ["move_up", "上移"],
+	["move_down", "下移"], ["shoot", "射击"], ["switch_weapon", "切换主炮"],
+]
+var _keymap_panel: Control = null
+var _keymap_open: bool = false
+var _awaiting_action: StringName = &""
+var _keymap_rows: Dictionary = {}  # action -> Label
+var _keymap_hint: Label = null
 
 ## 难度：影响敌机密度与 Boss 血量
 const DIFFICULTIES: Dictionary = {
@@ -89,7 +107,7 @@ enum Difficulty { EASY, NORMAL, HARD }
 @onready var _new_record_label: Label = %NewRecordLabel
 @onready var _achievements_label: Label = %AchievementsLabel
 @onready var _levelup_panel: Control = %LevelUpPanel
-@onready var _levelup_choices: HBoxContainer = $UI/LevelUpPanel/Center/Box/Choices
+@onready var _levelup_choices: VBoxContainer = $UI/LevelUpPanel/Center/Box/Choices
 @onready var _stats_label: Label = %StatsLabel
 @onready var _version_label: Label = %VersionLabel
 @onready var _temp_weapon_label: Label = %TempWeaponLabel
@@ -153,9 +171,8 @@ func _ready() -> void:
 	_update_difficulty_label()
 	_update_stats_label()
 	_apply_hud_theme()
+	_build_keymap_ui()
 	# 标题画面与结算面板风格化
-	var title_title: Label = $UI/TitlePanel/Center/Box/Title
-	UITheme.glow_label(title_title, UITheme.CYAN, 64)
 	UITheme.glow_label(%DifficultyLabel, Color(0.7, 0.85, 1.0), 24)
 	UITheme.glow_label(%GameOverPanel/Center/Box/Title as Label, UITheme.RED, 52)
 	# 两个面板加底框
@@ -179,6 +196,14 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_any_key(event: InputEvent) -> void:
 	if _state != State.TITLE:
 		return
+	# 键位设置打开时截获输入
+	if _keymap_open:
+		_handle_keymap_event(event)
+		return
+	if event is InputEventKey and event.pressed and not event.echo \
+			and event.physical_keycode == KEY_O:
+		_open_keymap()
+		return
 	if event.is_action_pressed(&"diff_left"):
 		_difficulty = maxi(_difficulty - 1, 0)
 		_update_difficulty_label()
@@ -191,6 +216,125 @@ func _on_any_key(event: InputEvent) -> void:
 			or (event is InputEventMouseButton and event.pressed):
 		if not event.is_action_pressed(&"diff_left") and not event.is_action_pressed(&"diff_right"):
 			_start_game()
+
+
+## 键位重映射 UI：标题画面按 O 打开（点「改键」后按新键，Esc 关闭）
+func _build_keymap_ui() -> void:
+	_keymap_panel = Control.new()
+	_keymap_panel.name = "KeymapPanel"
+	_keymap_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	_keymap_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_keymap_panel.visible = false
+	$UI.add_child(_keymap_panel)
+	# 半透明底
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.01, 0.02, 0.05, 0.88)
+	_keymap_panel.add_child(dim)
+	# 面板底图
+	var frame := TextureRect.new()
+	frame.set_anchors_preset(Control.PRESET_CENTER)
+	frame.offset_left = -215.0
+	frame.offset_top = -300.0
+	frame.offset_right = 215.0
+	frame.offset_bottom = 300.0
+	frame.texture = preload("res://assets/ai/ui_panel.png")
+	frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	frame.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_keymap_panel.add_child(frame)
+	# 内容
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_keymap_panel.add_child(center)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	center.add_child(box)
+	var title := Label.new()
+	title.text = "按键设置"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.glow_label(title, UITheme.CYAN, 26)
+	box.add_child(title)
+	for pair: Array in KEYMAP_ACTIONS:
+		var action: StringName = pair[0]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		var name_lbl := Label.new()
+		name_lbl.text = pair[1]
+		name_lbl.custom_minimum_size = Vector2(90.0, 0.0)
+		UITheme.glow_label(name_lbl, Color(0.85, 0.9, 1.0), 19)
+		row.add_child(name_lbl)
+		var key_lbl := Label.new()
+		key_lbl.text = _key_text_for(action)
+		key_lbl.custom_minimum_size = Vector2(120.0, 0.0)
+		key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		UITheme.glow_label(key_lbl, UITheme.GOLD, 19)
+		row.add_child(key_lbl)
+		_keymap_rows[action] = key_lbl
+		var btn := Button.new()
+		btn.text = "改键"
+		btn.custom_minimum_size = Vector2(80.0, 34.0)
+		UITheme.apply_button(btn, UITheme.CYAN)
+		btn.pressed.connect(_on_rebind_pressed.bind(action))
+		row.add_child(btn)
+		box.add_child(row)
+	_keymap_hint = Label.new()
+	_keymap_hint.text = "点击「改键」后按下新按键 · Esc 返回标题"
+	_keymap_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.glow_label(_keymap_hint, Color(1.0, 0.85, 0.5), 15)
+	box.add_child(_keymap_hint)
+
+
+func _key_text_for(action: StringName) -> String:
+	if GameState.key_binds.has(action):
+		return OS.get_keycode_string(GameState.key_binds[action] as Key)
+	for ev: InputEvent in InputMap.action_get_events(action):
+		if ev is InputEventKey:
+			var ke := ev as InputEventKey
+			return OS.get_keycode_string(ke.physical_keycode if ke.physical_keycode != 0 else ke.keycode)
+	return "?"
+
+
+func _on_rebind_pressed(action: StringName) -> void:
+	_awaiting_action = action
+	_keymap_hint.text = "按下新按键…（Esc 取消）"
+	Sfx.play(&"shoot", 0.1)
+
+
+func _open_keymap() -> void:
+	_keymap_open = true
+	_awaiting_action = &""
+	_keymap_hint.text = "点击「改键」后按下新按键 · Esc 返回标题"
+	for action: StringName in _keymap_rows:
+		(_keymap_rows[action] as Label).text = _key_text_for(action)
+	_keymap_panel.visible = true
+
+
+func _close_keymap() -> void:
+	_keymap_open = false
+	_awaiting_action = &""
+	_keymap_panel.visible = false
+
+
+func _handle_keymap_event(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var key := event as InputEventKey
+	if _awaiting_action != &"":
+		if key.physical_keycode == KEY_ESCAPE:
+			_awaiting_action = &""
+			_keymap_hint.text = "已取消 · 点击「改键」后按下新按键"
+			return
+		if key.physical_keycode != 0:
+			GameState.set_key_bind(_awaiting_action, key.physical_keycode)
+			(_keymap_rows[_awaiting_action] as Label).text = _key_text_for(_awaiting_action)
+			_awaiting_action = &""
+			_keymap_hint.text = "已保存 · 点击「改键」可继续修改"
+			Sfx.play(&"start", 0.05)
+		return
+	if key.physical_keycode == KEY_ESCAPE:
+		_close_keymap()
+		Sfx.play(&"shoot", 0.1)
 
 
 func _update_difficulty_label() -> void:
@@ -221,8 +365,18 @@ func _start_game() -> void:
 
 
 func _process(delta: float) -> void:
+	if _state == State.GAME_OVER:
+		_process_replay(delta)
+		return
 	if _state != State.PLAYING:
 		return
+
+	# 死亡回放：采样记录玩家轨迹
+	_replay_timer -= delta
+	if _replay_timer <= 0.0:
+		_replay_timer = REPLAY_SAMPLE_SEC
+		if _replay_samples.size() < 2400:
+			_replay_samples.append(_player.global_position)
 
 	# 低血警报脉动
 	if _player.hp == 1:
@@ -304,9 +458,9 @@ func _open_levelup() -> void:
 		var info: Dictionary = UPGRADES[id]
 		var btn := Button.new()
 		btn.text = "%s\n%s" % [info["name"], info["desc"]]
-		btn.custom_minimum_size = Vector2(230.0, 92.0)
+		btn.custom_minimum_size = Vector2(300.0, 76.0)
 		UITheme.apply_button(btn, UITheme.GREEN)
-		btn.add_theme_font_size_override("font_size", 20)
+		btn.add_theme_font_size_override("font_size", 19)
 		btn.pressed.connect(_on_upgrade_chosen.bind(id))
 		# hover 放大反馈
 		btn.mouse_entered.connect(func() -> void:
@@ -387,6 +541,7 @@ func _spawn_boss() -> void:
 	_boss_bar.max_value = boss.max_hp
 	_boss_bar.value = boss.max_hp
 	Sfx.play(&"boss_warn")
+	Bgm.set_boss_mode(true)
 
 
 func _on_boss_damaged(current_hp: int, max_hp: int) -> void:
@@ -413,14 +568,30 @@ func _on_boss_defeated(score_value: int, at: Vector2, boss_variant: StringName) 
 	for id: StringName in newly:
 		_announce_achievement(id)
 	_rest_timer = WAVE_REST_SEC
+	Bgm.set_boss_mode(false)
+	# Boss 击杀奖励：额外一次三选一升级
+	_open_levelup()
 
 
 func _spawn_explosion(at: Vector2, big: bool = false) -> void:
+	# 卡通爆炸闪光贴图：弹出放大 + 淡出
+	var flash := Sprite2D.new()
+	flash.texture = preload("res://assets/ai/explosion.png")
+	flash.global_position = at
+	flash.z_index = 8
+	flash.scale = Vector2(0.7, 0.7) if not big else Vector2(1.1, 1.1)
+	_effects.add_child(flash)
+	var end_scale := Vector2(1.9, 1.9) if big else Vector2(1.3, 1.3)
+	var tw := flash.create_tween().set_parallel(true)
+	tw.tween_property(flash, "scale", end_scale, 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	tw.tween_property(flash, "modulate:a", 0.0, 0.3).set_delay(0.12)
+	tw.chain().tween_callback(flash.queue_free)
+
 	var fx: GPUParticles2D = ExplosionScene.instantiate()
 	fx.global_position = at
 	if big:
-		fx.amount = 40
-		fx.scale = Vector2(1.6, 1.6)
+		fx.amount = 28
+		fx.scale = Vector2(1.5, 1.5)
 	_effects.add_child(fx)
 
 
@@ -555,6 +726,7 @@ func _on_player_died() -> void:
 	Sfx.play(&"explosion", 0.0)
 	Sfx.play(&"game_over")
 	_shake(10.0)
+	Bgm.set_boss_mode(false)
 	# 成就：分数 2000 / 双武器各 10 杀；波次 10 在 _begin_next_wave 判定
 	var newly := GameState.check_combat_achievements()
 	if _score > 2000 and GameState.grant(&"score_2000"):
@@ -569,6 +741,34 @@ func _on_player_died() -> void:
 	_high_label.visible = true
 	$UI/GameOverPanel/Center/Box/HighLabel.text = "最高分 %d" % GameState.high_score
 	_game_over_panel.visible = true
+	_start_replay()
+
+
+## 死亡回放：结算画面循环重播玩家本局走位（半透明幽灵机）
+func _start_replay() -> void:
+	if _replay_samples.size() < 2:
+		return
+	_ghost = Sprite2D.new()
+	_ghost.texture = preload("res://assets/ai/player_ship.png")
+	_ghost.scale = Vector2(0.8, 0.8)
+	_ghost.modulate = Color(1.0, 1.0, 1.0, 0.55)
+	_ghost.position = _replay_samples[0]
+	$UI.add_child(_ghost)
+	# 放到 GameOverPanel 之下（面板文字在上层）
+	var panel_idx: int = _game_over_panel.get_index()
+	$UI.move_child(_ghost, panel_idx)
+	_ghost_t = 0.0
+
+
+func _process_replay(delta: float) -> void:
+	if _ghost == null:
+		return
+	_ghost_t += delta
+	var total: float = (_replay_samples.size() - 1) * REPLAY_SAMPLE_SEC
+	var loop_t: float = fmod(_ghost_t, maxf(total, 0.001))
+	var f: float = loop_t / REPLAY_SAMPLE_SEC
+	var idx: int = clampi(int(f), 0, _replay_samples.size() - 2)
+	_ghost.position = _replay_samples[idx].lerp(_replay_samples[idx + 1], f - float(idx))
 
 
 ## 屏幕下方滚动播报新成就

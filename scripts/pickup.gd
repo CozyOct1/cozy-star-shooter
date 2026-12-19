@@ -39,7 +39,7 @@ func _physics_process(delta: float) -> void:
 	var player := get_tree().current_scene.get_node_or_null("Player") as Player
 	if player != null and player.magnet:
 		var dist := global_position.distance_to(player.global_position)
-		if dist < player.MAGNET_RADIUS:
+		if dist < player.magnet_radius():
 			var pull := (player.global_position - global_position).normalized() * 420.0 * delta
 			position += pull
 			return
