@@ -3,7 +3,7 @@ extends Area2D
 ## Boss：入场后左右大幅移动，循环三种弹幕（扇形 / 环形 / 瞄准连射），血条挂顶部 UI。
 
 signal damaged(current_hp: int, max_hp: int)
-signal defeated(score_value: int, at: Vector2)
+signal defeated(score_value: int, at: Vector2, boss_variant: StringName)
 
 const EnemyBulletScene: PackedScene = preload("res://scenes/enemy_bullet.tscn")
 const PICKUP_SCENE: PackedScene = preload("res://scenes/pickup.tscn")
@@ -11,10 +11,27 @@ const PICKUP_SCENE: PackedScene = preload("res://scenes/pickup.tscn")
 const PHASE_DURATION: float = 3.0  # 每种弹幕持续秒数
 const PHASE_COUNT: int = 6  # 相位总数（弹幕池轮转）
 
+## 形态：mothership（弹幕母舰：全弹幕池） / hunter（追踪猎手：瞄准+追踪为主，移速快）
+const VARIANTS: Dictionary = {
+	&"mothership": {
+		"color": Color(0.75, 0.25, 0.5),
+		"hp_mul": 1.0,
+		"speed_mul": 1.0,
+		"phases": [0, 1, 2, 3, 4, 5],  # 全部弹幕
+	},
+	&"hunter": {
+		"color": Color(0.95, 0.55, 0.2),
+		"hp_mul": 0.7,
+		"speed_mul": 1.8,
+		"phases": [2, 4, 2, 1, 4, 0],  # 偏瞄准与追踪
+	},
+}
+
 var max_hp: int = 60
 var hp: int = 60
 var score_value: int = 500
 var round_num: int = 1  # 第几次 Boss 战（1 起）
+var variant: StringName = &"mothership"
 var target: Node2D = null
 
 var _phase: int = 0
@@ -26,20 +43,23 @@ var _base_x: float = 640.0
 var _dead: bool = false
 var _flash_tween: Tween
 ## 成长系数：血量与弹幕密度随轮次提升
-var _hp_scaling: float = 1.0
 var _density: float = 1.0
+var _move_speed: float = 0.9
 
 @onready var _sprite: Polygon2D = $Sprite
 
 
 func _ready() -> void:
-	# 成长：每轮 +30 血上限，弹幕密度 +15%
-	max_hp = 60 + 30 * (round_num - 1)
+	var cfg: Dictionary = VARIANTS.get(variant, VARIANTS[&"mothership"])
+	# 成长：每轮 +30 血上限，弹幕密度 +15%；再乘形态系数
+	max_hp = int((60 + 30 * (round_num - 1)) * float(cfg["hp_mul"]))
 	hp = max_hp
-	_density = 1.0 + 0.15 * (round_num - 1)
+	_density = (1.0 + 0.15 * (round_num - 1)) * float(cfg["speed_mul"])
+	_move_speed = 0.9 * float(cfg["speed_mul"])
 	score_value = 500 + 200 * (round_num - 1)
 	area_entered.connect(_on_area_entered)
 	_fire_timer = 0.8
+	$Sprite.color = cfg["color"]
 
 
 func _physics_process(delta: float) -> void:
@@ -54,12 +74,11 @@ func _physics_process(delta: float) -> void:
 			_entering = false
 		return
 
-	# 大幅值横移；轮次越高移动越快
-	var move_speed := 0.9 + 0.12 * (round_num - 1)
-	position.x = _base_x + sin(_time * move_speed) * 420.0
+	# 大幅值横移；轮次越高移动越快（hunter 更快）
+	position.x = _base_x + sin(_time * _move_speed) * 420.0
 	position.y = 180.0 + sin(_time * 1.7) * 40.0
 
-	# 弹幕相位切换
+	# 弹幕相位切换（按形态自己的弹幕池轮转）
 	_phase_timer -= delta
 	if _phase_timer <= 0.0:
 		_phase_timer = PHASE_DURATION
@@ -78,7 +97,9 @@ func _pattern_interval() -> float:
 func _fire_pattern() -> void:
 	if target == null:
 		return
-	match _phase % 6:
+	var cfg: Dictionary = VARIANTS.get(variant, VARIANTS[&"mothership"])
+	var pool: Array = cfg["phases"]
+	match int(pool[_phase % pool.size()]):
 		0:  # 扇形 5 发（高轮次 7 发）
 			var arms: int = 5 if round_num < 3 else 7
 			for i: int in arms:
@@ -147,11 +168,11 @@ func _defeated() -> void:
 		pickup.type = type
 		pickup.global_position = global_position + Vector2(randf_range(-40, 40), 0)
 		get_tree().current_scene.get_node("Effects").add_child(pickup)
-	defeated.emit(score_value, global_position)
+	defeated.emit(score_value, global_position, variant)
 	queue_free()
 
 
 func _on_area_entered(area: Area2D) -> void:
 	if area is Bullet:
-		take_hit(1)
+		take_hit(area.damage)
 		area.queue_free()

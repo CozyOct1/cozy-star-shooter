@@ -20,6 +20,14 @@ const BOSS_EVERY_N_WAVES: int = 3
 const PICKUP_DROP_CHANCE: float = 0.12
 const PICKUP_TYPES: Array[Variant] = [&"spread", &"shield", &"heal"]
 
+## 难度：影响敌机密度与 Boss 血量
+const DIFFICULTIES: Dictionary = {
+	&"easy": {"label": "简单", "spawn_mul": 1.25, "boss_hp_mul": 0.7, "enemy_hp_mul": 0.7},
+	&"normal": {"label": "普通", "spawn_mul": 1.0, "boss_hp_mul": 1.0, "enemy_hp_mul": 1.0},
+	&"hard": {"label": "困难", "spawn_mul": 0.75, "boss_hp_mul": 1.4, "enemy_hp_mul": 1.5},
+}
+const DIFFICULTY_ORDER: Array = [&"easy", &"normal", &"hard"]
+
 var _score: int = 0
 var _wave_index: int = 0
 var _wave_spawn_left: int = 0
@@ -33,9 +41,12 @@ var _boss_round: int = 0
 var _combo: int = 0
 var _muted: bool = false
 var _muted_before_pause: bool = false
+var _difficulty: int = 1  # DIFFICULTY_ORDER 索引
+var _boss_no_hit_damage: bool = true  # 本轮 Boss 战是否未受伤
 var _rng := RandomNumberGenerator.new()
 
 enum State { TITLE, PLAYING, GAME_OVER }
+enum Difficulty { EASY, NORMAL, HARD }
 
 @onready var _player: Player = $Player
 @onready var _bullets: Node2D = $Bullets
@@ -54,9 +65,12 @@ enum State { TITLE, PLAYING, GAME_OVER }
 @onready var _boss_bar: ProgressBar = %BossBar
 @onready var _boss_bar_label: Label = %BossBarLabel
 @onready var _title_panel: Control = %TitlePanel
+@onready var _difficulty_label: Label = %DifficultyLabel
+@onready var _weapon_label: Label = %WeaponLabel
 @onready var _game_over_panel: Control = %GameOverPanel
 @onready var _final_score_label: Label = %FinalScoreLabel
 @onready var _new_record_label: Label = %NewRecordLabel
+@onready var _achievements_label: Label = %AchievementsLabel
 
 
 func _ready() -> void:
@@ -65,6 +79,7 @@ func _ready() -> void:
 	_player.died.connect(_on_player_died)
 	_player.health_changed.connect(_on_player_health_changed)
 	_player.buff_changed.connect(_on_buff_changed)
+	_player.weapon_changed.connect(_on_weapon_changed)
 	$PauseHandler.process_mode = Node.PROCESS_MODE_ALWAYS
 	$PauseHandler.pause_toggled.connect(_on_pause_input)
 	$PauseHandler.mute_toggled.connect(_on_mute_input)
@@ -86,9 +101,10 @@ func _ready() -> void:
 	_high_label.visible = GameState.high_score > 0
 	$UI/TitlePanel/Center/Box/HighScore.text = \
 		"最高分 %d" % GameState.high_score if GameState.high_score > 0 else "首次挑战"
+	_update_difficulty_label()
 
 
-## 标题画面按任意键开始 / 结算后 R 重开（走 Main 自身，PLAYING 时才有输入）
+## 标题画面：左右键选难度，其余任意键开始；结算后 R 重开
 func _unhandled_input(event: InputEvent) -> void:
 	if _state == State.GAME_OVER and event.is_action_pressed(&"restart"):
 		get_tree().paused = false
@@ -99,14 +115,36 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_any_key(event: InputEvent) -> void:
 	if _state != State.TITLE:
 		return
-	if (event is InputEventKey and event.pressed and not event.echo) \
+	if event.is_action_pressed(&"diff_left"):
+		_difficulty = maxi(_difficulty - 1, 0)
+		_update_difficulty_label()
+		Sfx.play(&"shoot", 0.1)
+	elif event.is_action_pressed(&"diff_right"):
+		_difficulty = mini(_difficulty + 1, Difficulty.size() - 1)
+		_update_difficulty_label()
+		Sfx.play(&"shoot", 0.1)
+	elif (event is InputEventKey and event.pressed and not event.echo) \
 			or (event is InputEventMouseButton and event.pressed):
-		_start_game()
+		if not event.is_action_pressed(&"diff_left") and not event.is_action_pressed(&"diff_right"):
+			_start_game()
+
+
+func _update_difficulty_label() -> void:
+	var order: Array = DIFFICULTY_ORDER
+	var current: StringName = order[_difficulty]
+	var parts: Array[String] = []
+	for i: int in order.size():
+		if i == _difficulty:
+			parts.append("▶ %s ◀" % DIFFICULTIES[order[i]]["label"])
+		else:
+			parts.append(" %s " % DIFFICULTIES[order[i]]["label"])
+	_difficulty_label.text = " ".join(parts)
 
 
 func _start_game() -> void:
 	_state = State.PLAYING
 	get_tree().paused = false
+	GameState.reset_run_stats()
 	_player.visible = true
 	_player.process_mode = Node.PROCESS_MODE_INHERIT
 	_player.heal_full()
@@ -114,6 +152,7 @@ func _start_game() -> void:
 	_score_label.visible = true
 	_hp_label.visible = true
 	_wave_label.visible = true
+	_weapon_label.visible = true
 	Sfx.play(&"start")
 
 
@@ -168,6 +207,8 @@ func _begin_next_wave() -> void:
 	_wave_index += 1
 	_waves_since_boss += 1
 	_wave_label.text = "WAVE %d" % _wave_index
+	if _wave_index >= 10 and GameState.grant(&"wave_10"):
+		_announce_achievement(&"wave_10")
 	# 每 3 波一个 Boss
 	if _waves_since_boss >= BOSS_EVERY_N_WAVES:
 		_waves_since_boss = 0
@@ -183,6 +224,7 @@ func _spawn_enemy() -> void:
 	var viewport_width := get_viewport_rect().size.x
 	enemy.global_position = Vector2(_rng.randf_range(60.0, viewport_width - 60.0), -60.0)
 	enemy.target = _player
+	enemy.hp = maxi(1, int(enemy.hp * float(DIFFICULTIES[DIFFICULTY_ORDER[_difficulty]]["enemy_hp_mul"])))
 	# 波次越靠后，weaver/heavy 比例越高
 	var weaver_chance: float = 0.25 + 0.05 * _wave_index
 	var heavy_chance: float = 0.10 if _wave_index >= 2 else 0.0
@@ -200,17 +242,22 @@ func _spawn_enemy() -> void:
 func _spawn_boss() -> void:
 	_boss_active = true
 	_boss_round += 1
-	_wave_label.text = "⚠ BOSS ×%d" % _boss_round
+	_boss_no_hit_damage = true
+	var difficulty: Dictionary = DIFFICULTIES[DIFFICULTY_ORDER[_difficulty]]
 	var boss: Boss = BossScene.instantiate()
 	boss.target = _player
 	boss.round_num = _boss_round
+	# 形态轮换：奇数轮母舰，偶数轮猎手
+	boss.variant = &"hunter" if _boss_round % 2 == 0 else &"mothership"
+	boss.max_hp = int(boss.max_hp * float(difficulty["boss_hp_mul"]))
 	boss.global_position = Vector2(640.0, -120.0)
 	boss.damaged.connect(_on_boss_damaged)
 	boss.defeated.connect(_on_boss_defeated)
 	_enemies.add_child(boss)
 	_boss_bar.visible = true
 	_boss_bar_label.visible = true
-	_boss_bar_label.text = "⚠ BOSS ×%d（HP %d）" % [_boss_round, boss.max_hp]
+	var variant_label := "猎手" if boss.variant == &"hunter" else "母舰"
+	_boss_bar_label.text = "⚠ BOSS ×%d %s（HP %d）" % [_boss_round, variant_label, boss.max_hp]
 	_boss_bar.max_value = boss.max_hp
 	_boss_bar.value = boss.max_hp
 	Sfx.play(&"boss_warn")
@@ -220,7 +267,7 @@ func _on_boss_damaged(current_hp: int, max_hp: int) -> void:
 	_boss_bar.value = current_hp
 
 
-func _on_boss_defeated(score_value: int, at: Vector2) -> void:
+func _on_boss_defeated(score_value: int, at: Vector2, boss_variant: StringName) -> void:
 	_boss_active = false
 	_boss_bar.visible = false
 	_boss_bar_label.visible = false
@@ -230,6 +277,14 @@ func _on_boss_defeated(score_value: int, at: Vector2) -> void:
 	Sfx.play(&"boss_down")
 	_shake(12.0)
 	_spawn_popup(at, "+%d" % score_value, Color(1.0, 0.85, 0.4))
+	# 成就：首杀 Boss / 无伤击杀
+	var newly: Array[StringName] = []
+	if GameState.grant(&"first_boss"):
+		newly.append(&"first_boss")
+	if _boss_no_hit_damage and GameState.grant(&"boss_no_hit"):
+		newly.append(&"boss_no_hit")
+	for id: StringName in newly:
+		_announce_achievement(id)
 	_rest_timer = WAVE_REST_SEC
 
 
@@ -277,6 +332,7 @@ func _on_player_fired(bullet: Node) -> void:
 func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2) -> void:
 	# Combo：连续击杀 +1，倍率 = 1 + combo/10（封顶 x5）
 	_combo += 1
+	GameState.record_kill(_player.weapon)
 	var multiplier := minf(1.0 + float(_combo) / 10.0, 5.0)
 	var gained := int(round(float(score_value) * multiplier))
 	_score += gained
@@ -285,6 +341,9 @@ func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2) -> voi
 	Sfx.play(&"explosion", 0.1)
 	_shake(4.0 if type == &"heavy" else 2.0)
 	_spawn_explosion(at, type == &"heavy")
+	# 成就：50 连杀
+	if _combo >= 50 and GameState.grant(&"combo_50"):
+		_announce_achievement(&"combo_50")
 	if score_value > 0:
 		_spawn_popup(at, "+%d" % gained, Color(1.0, 0.95, 0.6) if multiplier < 2.0 else Color(1.0, 0.6, 0.3))
 		_maybe_drop_pickup(at)
@@ -332,11 +391,18 @@ func _on_player_died() -> void:
 	_combo = 0
 	_combo_label.text = ""
 	_buff_label.text = ""
+	_weapon_label.visible = false
 	_low_hp_rect.color = Color(1.0, 0.1, 0.15, 0.0)
 	_spawn_explosion(_player.global_position, true)
 	Sfx.play(&"explosion", 0.0)
 	Sfx.play(&"game_over")
 	_shake(10.0)
+	# 成就：分数 2000 / 双武器各 10 杀；波次 10 在 _begin_next_wave 判定
+	var newly := GameState.check_combat_achievements()
+	if _score > 2000 and GameState.grant(&"score_2000"):
+		newly.append(&"score_2000")
+	for id: StringName in newly:
+		_announce_achievement(id)
 	var is_record: bool = GameState.submit_score(_score)
 	_new_record_label.visible = is_record and _score > 0
 	_final_score_label.text = "得分：%d（WAVE %d）" % [_score, _wave_index]
@@ -344,6 +410,20 @@ func _on_player_died() -> void:
 	_high_label.visible = true
 	$UI/GameOverPanel/Center/Box/HighLabel.text = "最高分 %d" % GameState.high_score
 	_game_over_panel.visible = true
+
+
+## 屏幕下方滚动播报新成就
+func _announce_achievement(id: StringName) -> void:
+	var info: Dictionary = GameState.ACHIEVEMENTS[id]
+	_achievements_label.text = "🏆 成就解锁：%s — %s" % [info["name"], info["desc"]]
+	_achievements_label.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	var tween := get_tree().create_tween()
+	tween.tween_interval(3.0)
+	tween.tween_property(_achievements_label, "modulate:a", 0.0, 1.0)
+
+
+func _on_weapon_changed(weapon: StringName) -> void:
+	_weapon_label.text = "主炮：速射 [Q切换]" if weapon == &"rapid" else "主炮：重炮 [Q切换]"
 
 
 ## 暂停切换：由 PauseHandler（PROCESS_MODE_ALWAYS）转发调用，暂停时也能收到 Esc

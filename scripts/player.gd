@@ -6,21 +6,27 @@ signal fired(bullet: Node)
 signal health_changed(hp: int)
 signal died
 signal buff_changed(spread_left: float, spread_level: int)  # spread_left<0 表示无散弹
+signal weapon_changed(weapon: StringName)
 
 const SPEED: float = 420.0
-const FIRE_INTERVAL: float = 0.18
 const MARGIN: float = 24.0
 const MAX_HP: int = 3
 const INVINCIBLE_TIME: float = 1.0
 
 const BulletScene: PackedScene = preload("res://scenes/bullet.tscn")
 
+## 主炮：rapid 速射（0.16s 单发）/ heavy 重炮（0.5s 大弹，2 伤害）
+const WEAPONS: Dictionary = {
+	&"rapid": {"interval": 0.16, "damage": 1, "scale": 1.0},
+	&"heavy": {"interval": 0.5, "damage": 2, "scale": 2.2},
+}
 const SPREAD_DURATION: float = 10.0
 const SPREAD_MAX_LEVEL: int = 2
 const SHIELD_COLOR: Color = Color(0.35, 0.7, 1.0, 0.5)
 
 var hp: int = MAX_HP
 var has_shield: bool = false
+var weapon: StringName = &"rapid"
 var spread_level: int = 0  # 0=无 1=三向 2=五向
 var _spread_timer: float = 0.0
 
@@ -59,27 +65,28 @@ func _physics_process(delta: float) -> void:
 			buff_changed.emit(_spread_timer, spread_level)
 
 	_fire_cooldown -= delta
+	if Input.is_action_just_pressed(&"switch_weapon"):
+		weapon = &"heavy" if weapon == &"rapid" else &"rapid"
+		weapon_changed.emit(weapon)
+		Sfx.play(&"start", 0.1)
 	if Input.is_action_pressed(&"shoot") and _fire_cooldown <= 0.0:
 		_shoot()
 
 
 func _shoot() -> void:
-	_fire_cooldown = FIRE_INTERVAL
+	_fire_cooldown = float(WEAPONS[weapon]["interval"])
+	var dirs: Array
 	if spread_level >= 2:
-		# 五向扇形
-		for angle: float in [-0.42, -0.21, 0.0, 0.21, 0.42]:
-			var bullet := BulletScene.instantiate()
-			bullet.direction = Vector2.UP.rotated(angle)
-			fired.emit(bullet)
+		dirs = [-0.42, -0.21, 0.0, 0.21, 0.42]
 	elif spread_level == 1:
-		# 三向
-		for angle: float in [-0.26, 0.0, 0.26]:
-			var bullet := BulletScene.instantiate()
-			bullet.direction = Vector2.UP.rotated(angle)
-			fired.emit(bullet)
+		dirs = [-0.26, 0.0, 0.26]
 	else:
+		dirs = [0.0]
+	for angle: Variant in dirs:
 		var bullet := BulletScene.instantiate()
-		bullet.direction = Vector2.UP
+		bullet.direction = Vector2.UP.rotated(angle)
+		bullet.damage = int(WEAPONS[weapon]["damage"])
+		bullet.scale = Vector2.ONE * float(WEAPONS[weapon]["scale"])
 		fired.emit(bullet)
 
 

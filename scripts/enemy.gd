@@ -92,10 +92,10 @@ func _fire_at_player() -> void:
 	get_tree().current_scene.get_node("EnemyBullets").add_child(bullet)
 
 
-func take_hit() -> void:
+func take_hit(damage: int = 1) -> void:
 	if _dead:
 		return
-	hp -= 1
+	hp -= damage
 	if hp <= 0:
 		_die_scored()
 	else:
@@ -121,7 +121,7 @@ func _die_crash() -> void:
 
 func _on_area_entered(area: Area2D) -> void:
 	if area is Bullet:
-		take_hit()
+		take_hit(area.damage)
 		area.queue_free()
 
 
