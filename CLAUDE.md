@@ -53,6 +53,15 @@ cd "C:/Users/cozy/claude/GodotProjects/Starter2D"   # 若 shell 为 Git Bash
 
 GUI 编辑器由我双击桌面「Godot 4.8」图标启动来看效果；你不要从终端启动 GUI 程序。
 
+## Git 工作流（强制）
+
+项目由 Git 管理并推送到 GitHub（CozyOct1/cozy-star-shooter，main 分支）：
+
+1. **每轮改动验证通过后，立即 commit 并 push**，不要等用户提醒；commit 信息用中文简述本轮改动，结尾加 Co-Authored-By 行。
+2. `.godot/` 缓存目录永远不提交（.gitignore 已排除）。
+3. 发布新版本：打 `v*` 标签推送即可，GitHub Actions 会自动导出 exe 并发布 Release（见 .github/workflows/release.yml）。Release 正文用仓库根目录的 RELEASE_NOTES.md。
+4. 不要强行推送（--force）或改动已有标签；标签打错时删除重打需先征得用户同意。
+
 ## 开场动作
 
 1. 先读一遍现有文件，用上面的验证命令确认项目当前可运行。
