@@ -28,6 +28,9 @@ var total_runs: int = 0
 ## 键位重映射：action -> 物理键码（0 表示未重映射，用默认）
 var key_binds: Dictionary = {}  # StringName -> int
 
+## 重开时跳过标题画面（由结算界面 R 键设置）
+var skip_title_once: bool = false
+
 ## 音量设置（dB）：BGM / SFX 总线
 var bgm_volume_db: float = 0.0
 var sfx_volume_db: float = 0.0

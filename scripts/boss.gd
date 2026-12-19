@@ -32,6 +32,7 @@ var hp: int = 60
 var score_value: int = 500
 var round_num: int = 1  # 第几次 Boss 战（1 起）
 var variant: StringName = &"mothership"
+var hp_mult: float = 1.0  # 难度倍率（main 设置）
 var target: Node2D = null
 
 var _phase: int = 0
@@ -52,7 +53,7 @@ var _move_speed: float = 0.9
 func _ready() -> void:
 	var cfg: Dictionary = VARIANTS.get(variant, VARIANTS[&"mothership"])
 	# 成长：每轮 +30 血上限，弹幕密度 +15%；再乘形态系数
-	max_hp = int((60 + 30 * (round_num - 1)) * float(cfg["hp_mul"]))
+	max_hp = int((60 + 30 * (round_num - 1)) * float(cfg["hp_mul"]) * hp_mult)
 	hp = max_hp
 	_density = (1.0 + 0.15 * (round_num - 1)) * float(cfg["speed_mul"])
 	_move_speed = 0.9 * float(cfg["speed_mul"])

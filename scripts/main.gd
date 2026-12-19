@@ -201,12 +201,16 @@ M 静音 · F11 全屏 · [ ] / - = 调音量"
 	var breathe := create_tween().set_loops()
 	breathe.tween_property(start_hint, "modulate:a", 0.35, 0.9).set_trans(Tween.TRANS_SINE)
 	breathe.tween_property(start_hint, "modulate:a", 1.0, 0.9).set_trans(Tween.TRANS_SINE)
+	if GameState.skip_title_once:
+		GameState.skip_title_once = false
+		_start_game()
 
 
 ## 标题画面：左右键选难度，其余任意键开始；结算后 R 重开
 func _unhandled_input(event: InputEvent) -> void:
 	if _state == State.GAME_OVER and event.is_action_pressed(&"restart"):
 		get_tree().paused = false
+		GameState.skip_title_once = true  # 重开直接进游戏，不回标题
 		get_tree().reload_current_scene()
 
 
@@ -418,10 +422,19 @@ func _process(delta: float) -> void:
 	else:
 		_low_hp_rect.color = Color(1.0, 0.1, 0.15, 0.0)
 
+	# 局内计时与震屏衰减：与波次/Boss 状态无关，始终推进
+	_run_play_sec += delta
+	if _shake_strength > 0.0:
+		_shake_strength = maxf(_shake_strength - delta * 30.0, 0.0)
+		_camera.offset = Vector2(
+			_rng.randf_range(-_shake_strength, _shake_strength),
+			_rng.randf_range(-_shake_strength, _shake_strength))
+	else:
+		_camera.offset = Vector2.ZERO
+
 	# Boss 存在时不刷小怪，波次暂停
 	if _boss_active:
 		return
-	_run_play_sec += delta
 
 	# 升级面板打开时冻结刷怪
 	if _levelup_pending:
@@ -430,7 +443,7 @@ func _process(delta: float) -> void:
 	if _wave_spawn_left > 0:
 		_wave_spawn_timer -= delta
 		if _wave_spawn_timer <= 0.0:
-			_wave_spawn_timer = _current_wave()["interval"]
+			_wave_spawn_timer = _current_wave()["interval"] * float(DIFFICULTIES[DIFFICULTY_ORDER[_difficulty]]["spawn_mul"])
 			_wave_spawn_left -= 1
 			_spawn_enemy()
 			if _wave_spawn_left == 0:
@@ -443,23 +456,24 @@ func _process(delta: float) -> void:
 			_begin_next_wave()
 
 
-	if _shake_strength > 0.0:
-		_shake_strength = maxf(_shake_strength - delta * 30.0, 0.0)
-		_camera.offset = Vector2(
-			_rng.randf_range(-_shake_strength, _shake_strength),
-			_rng.randf_range(-_shake_strength, _shake_strength))
-	else:
-		_camera.offset = Vector2.ZERO
-
-
 func _current_wave() -> Dictionary:
-	return WAVES[mini(_wave_index, WAVES.size() - 1)]
+	var idx := mini(_wave_index, WAVES.size() - 1)
+	var base: Dictionary = WAVES[idx]
+	var extra: int = maxi(_wave_index - WAVES.size(), 0)
+	if extra <= 0:
+		return base
+	# 超出波次表后持续加压：每波 +2 架、间隔最多缩到 0.3 秒
+	return {
+		"count": int(base["count"]) + extra * 2,
+		"interval": maxf(0.3, float(base["interval"]) - extra * 0.02),
+	}
 
 
 func _begin_next_wave() -> void:
 	_wave_index += 1
 	_waves_since_boss += 1
 	_wave_label.text = "WAVE %d" % _wave_index
+	_announce_wave("WAVE %d" % _wave_index)
 	if _wave_index >= 10 and GameState.grant(&"wave_10"):
 		_announce_achievement(&"wave_10")
 	# 每 3 波一个 Boss
@@ -470,6 +484,24 @@ func _begin_next_wave() -> void:
 	_wave_spawn_left = _current_wave()["count"]
 	_wave_spawn_timer = 0.0
 	Sfx.play(&"start", 0.15)
+
+
+## 居中大字播报（波次/Boss 提示）
+func _announce_wave(text: String, color: Color = UITheme.CYAN) -> void:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITheme.glow_label(lbl, color, 54)
+	lbl.modulate = Color(1, 1, 1, 0)
+	$UI.add_child(lbl)
+	var tw := lbl.create_tween()
+	tw.tween_property(lbl, "modulate:a", 1.0, 0.15)
+	tw.tween_interval(0.6)
+	tw.tween_property(lbl, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(lbl.queue_free)
 
 
 ## 波末三选一升级面板：暂停世界，选完继续
@@ -528,9 +560,8 @@ func _spawn_enemy() -> void:
 	var viewport_width := get_viewport_rect().size.x
 	enemy.global_position = Vector2(_rng.randf_range(60.0, viewport_width - 60.0), -60.0)
 	enemy.target = _player
-	enemy.hp = maxi(1, int(enemy.hp * float(DIFFICULTIES[DIFFICULTY_ORDER[_difficulty]]["enemy_hp_mul"])))
 	# 波次越靠后，weaver/heavy 比例越高
-	var weaver_chance: float = 0.25 + 0.05 * _wave_index
+	var weaver_chance: float = minf(0.25 + 0.05 * _wave_index, 0.6)
 	var heavy_chance: float = 0.10 if _wave_index >= 2 else 0.0
 	var roll := _rng.randf()
 	var type := &"grunt"
@@ -558,7 +589,7 @@ func _spawn_boss() -> void:
 	boss.round_num = _boss_round
 	# 形态轮换：奇数轮母舰，偶数轮猎手
 	boss.variant = &"hunter" if _boss_round % 2 == 0 else &"mothership"
-	boss.max_hp = int(boss.max_hp * float(difficulty["boss_hp_mul"]))
+	boss.hp_mult = float(difficulty["boss_hp_mul"])
 	boss.global_position = Vector2(640.0, -120.0)
 	boss.damaged.connect(_on_boss_damaged)
 	boss.defeated.connect(_on_boss_defeated)
@@ -867,7 +898,7 @@ func _on_temp_weapon_changed(weapon: StringName, left: float) -> void:
 
 ## 暂停切换：由 PauseHandler（PROCESS_MODE_ALWAYS）转发调用，暂停时也能收到 Esc
 func _on_pause_input(event: InputEvent) -> void:
-	if _state != State.PLAYING:
+	if _state != State.PLAYING or _levelup_pending:
 		return
 	if event.is_action_pressed(&"pause"):
 		var paused := not get_tree().paused
