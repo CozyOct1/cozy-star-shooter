@@ -198,5 +198,7 @@ func _defeated() -> void:
 
 func _on_area_entered(area: Area2D) -> void:
 	if area is Bullet:
+		# 激光穿透：对每个敌人只结算一次（进入区域事件本身即一次）
 		take_hit(area.damage)
-		area.queue_free()
+		if not area.is_laser():
+			area.queue_free()

@@ -174,7 +174,8 @@ func _die_crash() -> void:
 func _on_area_entered(area: Area2D) -> void:
 	if area is Bullet:
 		take_hit(area.damage)
-		area.queue_free()
+		if not area.is_laser():
+			area.queue_free()  # 激光穿透不销毁
 
 
 func _on_body_entered(body: Node2D) -> void:

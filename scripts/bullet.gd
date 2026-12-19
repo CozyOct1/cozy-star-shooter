@@ -19,6 +19,9 @@ func _ready() -> void:
 		# 激光束：拉长的视觉与碰撞，高速穿透
 		$Sprite.scale = Vector2(0.6, 9.0)
 		speed = 1300.0
+		var rect := RectangleShape2D.new()
+		rect.size = Vector2(14.0, 130.0)
+		$Collision.shape = rect
 
 
 func _physics_process(delta: float) -> void:
