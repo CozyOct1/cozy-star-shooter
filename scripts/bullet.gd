@@ -14,7 +14,9 @@ var _target: Node2D = null
 
 
 func _ready() -> void:
-	_target = get_tree().current_scene.get_node_or_null("Player")
+	var scene := get_tree().current_scene
+	if scene != null:
+		_target = scene.get_node_or_null("Player")
 	if mode == Mode.LASER:
 		# 激光束：拉长的视觉与碰撞，高速穿透
 		$Sprite.scale = Vector2(0.6, 9.0)
@@ -40,7 +42,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _find_nearest_enemy() -> Node2D:
-	var enemies := get_tree().current_scene.get_node_or_null("Enemies")
+	var scene := get_tree().current_scene
+	if scene == null:
+		return null
+	var enemies := scene.get_node_or_null("Enemies")
 	if enemies == null:
 		return null
 	var best: Node2D = null

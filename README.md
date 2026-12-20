@@ -41,6 +41,8 @@ Godot 4.8 制作的 2D 太空射击小游戏。卡通矢量画风，程序合成
 godot --headless --editor --quit
 # 运行校验（跑 300 帧）
 godot --headless --path . --quit-after 300
+# 单元测试（GdUnit4，全部用例需通过）
+godot --headless --path . -s addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests --ignoreHeadlessMode
 # 本地导出 Windows / Web
 godot --headless --export-release "Windows Desktop" ../dist/win/Starter2D.exe
 godot --headless --export-release "Web" ../dist/web/index.html
@@ -50,16 +52,18 @@ godot --headless --export-release "Web" ../dist/web/index.html
 
 推送 `v*` 标签 → GitHub Actions（`.github/workflows/release.yml`）自动：
 1. 安装 Godot 4.8 与导出模板
-2. 无头校验 → 导出 Windows exe + Web 版
+2. 无头校验 → 运行 GdUnit4 单元测试 → 导出 Windows exe + Web 版
 3. 发布 Release（exe + web.zip）并部署 Web 版到 GitHub Pages
 
 ### 目录结构
 
 ```
-scenes/       场景（main / enemy / bullet / boss / pickup / explosion …）
-scripts/      全部 GDScript（main 主逻辑、player 玩家、enemy 敌机、boss、bgm、sfx、ui_theme …）
-assets/ai/    AI 生成的卡通矢量美术素材
-.github/      CI 工作流
+scenes/         场景（main / enemy / bullet / boss / pickup / explosion …）
+scripts/        全部 GDScript（main 主逻辑、player 玩家、enemy 敌机、boss、bgm、sfx、ui_theme …）
+tests/          GdUnit4 单元测试（玩家升级、存档/成就、子弹场景）
+assets/ai/      AI 生成的卡通矢量美术素材
+addons/gdUnit4/ 测试框架（不参与导出）
+.github/        CI 工作流
 ```
 
 ## 美术素材

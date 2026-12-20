@@ -4,6 +4,8 @@ extends Node
 
 const SAVE_VERSION: int = 3
 const SAVE_PATH: String = "user://highscore.save"
+## 当前存档路径（测试可改写以隔离真实存档）
+var save_path: String = SAVE_PATH
 
 ## 成就定义：id -> {名称, 描述}
 const ACHIEVEMENTS: Dictionary = {
@@ -122,9 +124,9 @@ func submit_score(score: int) -> bool:
 
 ## 兼容读取：未知字段保留、缺省字段给默认值
 func _load() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+	if not FileAccess.file_exists(save_path):
 		return
-	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var file := FileAccess.open(save_path, FileAccess.READ)
 	if file == null:
 		return
 	var data: Dictionary = file.get_var()
@@ -150,7 +152,7 @@ func _load() -> void:
 
 
 func _save() -> void:
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file:
 		file.store_var({
 			"version": SAVE_VERSION,

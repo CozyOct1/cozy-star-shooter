@@ -9,7 +9,9 @@ var _target: Node2D = null
 
 func _ready() -> void:
 	body_entered.connect(_on_body_entered)
-	_target = get_tree().current_scene.get_node_or_null("Player")
+	var scene := get_tree().current_scene
+	if scene != null:
+		_target = scene.get_node_or_null("Player")
 	# 贴图默认朝下（尾焰朝上），按速度方向旋转
 	$Sprite.rotation = velocity.angle() - PI * 0.5
 

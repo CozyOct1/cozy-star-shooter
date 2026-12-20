@@ -51,6 +51,14 @@ cd "C:/Users/cozy/claude/GodotProjects/Starter2D"   # 若 shell 为 Git Bash
 
 两条命令都必须 `EXIT=0` 且无解析/脚本报错，才算改动通过。
 
+涉及游戏逻辑改动时，再跑单元测试（GdUnit4，需全部通过）：
+
+```bash
+"C:/Soft/Godot/Godot_v4.8-stable_win64/Godot_v4.8-stable_win64_console.exe" --headless --path . -s addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests --ignoreHeadlessMode
+```
+
+新逻辑优先补测试用例到 `tests/`（GdUnitTestSuite，命名 `test_*.gd`）。
+
 GUI 编辑器由我双击桌面「Godot 4.8」图标启动来看效果；你不要从终端启动 GUI 程序。
 
 ## Git 工作流（强制）
