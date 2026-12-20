@@ -36,6 +36,9 @@ jobs:
       - name: 无头导入验证
         run: ~/bin/godot --headless --editor --quit 2>&1 | grep -iE "script error|parse error" && exit 1 || true
 
+      - name: 运行单元测试（GdUnit4）
+        run: ~/bin/godot --headless --path . -s addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests --ignoreHeadlessMode
+
       - name: 导出 Windows exe
         run: |
           mkdir -p dist
