@@ -129,7 +129,10 @@ func _load() -> void:
 	var file := FileAccess.open(save_path, FileAccess.READ)
 	if file == null:
 		return
-	var data: Dictionary = file.get_var()
+	var raw: Variant = file.get_var()
+	if not (raw is Dictionary):
+		return  # 存档损坏或类型不对，安全跳过
+	var data: Dictionary = raw
 	var version: int = int(data.get("version", 1))
 	high_score = int(data.get("high_score", 0))
 	var saved_unlocked: Dictionary = data.get("unlocked", {})

@@ -16,15 +16,15 @@ const INVINCIBLE_TIME: float = 1.0
 
 const BulletScene: PackedScene = preload("res://scenes/bullet.tscn")
 
-## 永久主炮：rapid 速射 / heavy 重炮
+## 永久主炮：rapid 速射（高频低伤）/ heavy 重炮（低频高伤+穿透2目标）
 const WEAPONS: Dictionary = {
-	&"rapid": {"interval": 0.16, "damage": 1, "scale": 1.0},
-	&"heavy": {"interval": 0.5, "damage": 2, "scale": 2.2},
+	&"rapid": {"interval": 0.16, "damage": 1, "scale": 1.0, "pierce": 0},
+	&"heavy": {"interval": 0.55, "damage": 4, "scale": 2.6, "pierce": 2},
 }
 ## 临时武器（升级三选一可获得）：laser 穿透激光 / missile 追踪导弹
 const TEMP_WEAPONS: Dictionary = {
-	&"laser": {"interval": 0.3, "damage": 1, "scale": 1.0, "mode": 1},
-	&"missile": {"interval": 0.35, "damage": 3, "scale": 1.4, "mode": 2},
+	&"laser": {"interval": 0.3, "damage": 1, "scale": 1.0, "mode": 1, "pierce": 99},
+	&"missile": {"interval": 0.35, "damage": 3, "scale": 1.4, "mode": 2, "pierce": 0},
 }
 const TEMP_WEAPON_DURATION: float = 12.0
 const SPREAD_DURATION: float = 10.0
@@ -32,6 +32,12 @@ const SPREAD_MAX_LEVEL: int = 2
 const SHIELD_COLOR: Color = Color(0.35, 0.7, 1.0, 0.5)
 ## 局内成长系数（升级面板加成）
 const MAGNET_RADIUS: float = 170.0
+## 升级软上限：同类 3 级后收益按 0.6^(N-3) 几何衰减
+const STACK_FULL_LEVELS: int = 3
+const STACK_DECAY: float = 0.6
+
+## 升级已叠加次数（按 id 计数）
+var upgrade_stacks: Dictionary = {}
 
 var hp: int = MAX_HP
 var has_shield: bool = false
@@ -141,6 +147,7 @@ func _shoot() -> void:
 		bullet.direction = Vector2.UP.rotated(angle)
 		bullet.damage = int(ceili(float(cfg["damage"]) * damage_mul * _temp_damage_mult(active)))
 		bullet.scale = Vector2.ONE * float(cfg["scale"])
+		bullet.pierce_count = int(cfg.get("pierce", 0))
 		if TEMP_WEAPONS.has(active):
 			bullet.mode = cfg["mode"]
 		fired.emit(bullet)
@@ -161,29 +168,39 @@ func magnet_radius() -> float:
 
 
 ## 升级面板调用
+## 升级软上限系数：前3级全额，第4级起按 0.6^(N-3) 衰减
+func _stack_factor(id: StringName) -> float:
+	var n: int = int(upgrade_stacks.get(id, 0))
+	if n < STACK_FULL_LEVELS:
+		return 1.0
+	return pow(STACK_DECAY, float(n - STACK_FULL_LEVELS + 1))
+
+
 func apply_upgrade(id: StringName) -> void:
+	upgrade_stacks[id] = int(upgrade_stacks.get(id, 0)) + 1
+	var f := _stack_factor(id)  # 衰减系数
 	match id:
 		&"up_damage":
-			damage_mul += 0.35
+			damage_mul += 0.35 * f
 		&"up_fire_rate":
-			fire_rate_mul += 0.2
+			fire_rate_mul += 0.2 * f
 		&"up_speed":
-			speed_mul += 0.15
+			speed_mul += 0.15 * f
 		&"up_laser":
 			laser_level += 1
 			_temp_weapon = &"laser"
-			_temp_weapon_timer = TEMP_WEAPON_DURATION + 6.0 * (laser_level - 1)
+			_temp_weapon_timer = TEMP_WEAPON_DURATION + 6.0 * (laser_level - 1) * f
 			temp_weapon_changed.emit(_temp_weapon, _temp_weapon_timer)
 		&"up_missile":
 			missile_level += 1
 			_temp_weapon = &"missile"
-			_temp_weapon_timer = TEMP_WEAPON_DURATION + 6.0 * (missile_level - 1)
+			_temp_weapon_timer = TEMP_WEAPON_DURATION + 6.0 * (missile_level - 1) * f
 			temp_weapon_changed.emit(_temp_weapon, _temp_weapon_timer)
 		&"up_spread":
 			if spread_level < SPREAD_MAX_LEVEL:
 				spread_level += 1
-				_spread_timer = maxf(_spread_timer, SPREAD_DURATION)
-				buff_changed.emit(_spread_timer, spread_level)
+			_spread_timer = maxf(_spread_timer, SPREAD_DURATION)
+			buff_changed.emit(_spread_timer, spread_level)
 		&"up_magnet":
 			magnet = true
 			magnet_level += 1
@@ -268,6 +285,7 @@ func heal_full() -> void:
 	magnet_level = 0
 	laser_level = 0
 	missile_level = 0
+	upgrade_stacks = {}
 	_temp_weapon = &""
 	_temp_weapon_timer = 0.0
 	weapon = &"rapid"

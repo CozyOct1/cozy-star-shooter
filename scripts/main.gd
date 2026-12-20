@@ -16,7 +16,7 @@ const WAVES: Array = [
 ]
 const WAVE_REST_SEC: float = 3.0
 const BOSS_EVERY_N_WAVES: int = 3
-const VERSION_STRING: String = "v0.8.1"
+const VERSION_STRING: String = "v0.9.0"
 
 const PICKUP_DROP_CHANCE: float = 0.12
 const PICKUP_TYPES: Array[Variant] = [&"spread", &"shield", &"heal"]
@@ -51,6 +51,7 @@ var _prev_hp: int = 3
 var _hitstop_until: int = 0
 var _damage_flash: ColorRect = null
 var _levelup_pending: bool = false
+var _stage_num: int = 0
 
 ## 死亡回放：录制玩家轨迹，结算画面循环重播
 const REPLAY_SAMPLE_SEC: float = 0.08
@@ -446,12 +447,13 @@ func _process(delta: float) -> void:
 			_wave_spawn_timer = _current_wave()["interval"] * float(DIFFICULTIES[DIFFICULTY_ORDER[_difficulty]]["spawn_mul"])
 			_wave_spawn_left -= 1
 			_spawn_enemy()
-			if _wave_spawn_left == 0:
-				_rest_timer = WAVE_REST_SEC  # 本波刷完，进入喘息
-				# 每波结束三选一升级
-				_open_levelup()
+	elif _wave_spawn_left == 0 and _enemies.get_child_count() == 0 and not _levelup_pending:
+		# 真正清场（所有敌机被击毁或飞出）后才弹出升级面板
+		_wave_spawn_left = -1  # 标记已弹出，避免重复触发
+		_open_levelup()
 	elif _rest_timer > 0.0:
 		_rest_timer -= delta
+		_wave_label.text = "WAVE %d — %.0f" % [_wave_index, ceilf(_rest_timer)]
 		if _rest_timer <= 0.0:
 			_begin_next_wave()
 
@@ -540,6 +542,7 @@ func _on_upgrade_chosen(id: StringName) -> void:
 	_levelup_panel.visible = false
 	_levelup_pending = false
 	get_tree().paused = false
+	_rest_timer = WAVE_REST_SEC  # 选完升级后开始倒计时进入下一波
 	Sfx.play(&"start", 0.05)
 
 
@@ -572,7 +575,7 @@ func _spawn_enemy() -> void:
 	enemy.setup(type)
 	enemy.wave_level = _wave_index
 	# 精英怪：3 波起 8% 概率
-	if _wave_index >= 3 and _rng.randf() < ELITE_CHANCE:
+	if _wave_index >= 4 and _rng.randf() < ELITE_CHANCE:
 		enemy.elite = true
 	enemy.hp = maxi(1, int(enemy.hp * float(DIFFICULTIES[DIFFICULTY_ORDER[_difficulty]]["enemy_hp_mul"])))
 	enemy.destroyed.connect(_on_enemy_destroyed)
@@ -634,8 +637,11 @@ func _on_boss_defeated(score_value: int, at: Vector2, boss_variant: StringName) 
 		_announce_achievement(id)
 	_rest_timer = WAVE_REST_SEC
 	Bgm.set_boss_mode(false)
+	_stage_num += 1
 	# Boss 击杀奖励：额外一次三选一升级
 	_open_levelup()
+	# 阶段播报（选完升级后显示）
+	_announce_wave("进入第 %d 阶段" % _stage_num, UITheme.GOLD)
 
 
 func _spawn_explosion(at: Vector2, big: bool = false) -> void:
@@ -719,13 +725,24 @@ func _on_enemy_destroyed(type: StringName, score_value: int, at: Vector2, is_eli
 
 func _on_player_health_changed(hp: int) -> void:
 	_hp_label.text = "❤".repeat(maxi(hp, 0))
-	_combo = 0  # 受击清 combo
-	_combo_label.text = ""
 	# 掉血时红闪 + 顿帧
 	if hp < _prev_hp:
 		_damage_flash.color = Color(1.0, 0.15, 0.2, 0.3)
 		var tw := _damage_flash.create_tween()
 		tw.tween_property(_damage_flash, "color:a", 0.0, 0.3)
+		# Combo 减半（不清零）：×5→×2.5→×1.25→×1
+		var mult := minf(1.0 + float(_combo) / 10.0, 5.0)
+		var new_mult := maxf(1.0, mult * 0.5)
+		_combo = roundi((new_mult - 1.0) * 10.0)
+		var display_mult := minf(1.0 + float(_combo) / 10.0, 5.0)
+		_combo_label.text = "COMBO ×%.1f" % display_mult if _combo >= 5 else ""
+		# 受击时 Combo 标签闪烁提示
+		if _combo > 0:
+			_combo_label.modulate = Color(1.0, 0.4, 0.3)
+			var ct := _combo_label.create_tween()
+			ct.tween_property(_combo_label, "modulate", Color(1.0, 0.62, 0.3), 0.4)
+	else:
+		_combo_label.text = ""
 	Sfx.play(&"hit", 0.05)
 	_shake(6.0)
 	_prev_hp = hp
@@ -879,7 +896,13 @@ func _announce_achievement(id: StringName) -> void:
 	var info: Dictionary = GameState.ACHIEVEMENTS[id]
 	_achievements_label.text = "🏆 成就解锁：%s — %s" % [info["name"], info["desc"]]
 	_achievements_label.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	# kill 旧 tween，避免连续解锁时动画互相覆盖
+	if _achievements_label.has_meta(&"tween"):
+		var old: Tween = _achievements_label.get_meta(&"tween")
+		if old is Tween and old.is_valid():
+			old.kill()
 	var tween := get_tree().create_tween()
+	_achievements_label.set_meta(&"tween", tween)
 	tween.tween_interval(3.0)
 	tween.tween_property(_achievements_label, "modulate:a", 0.0, 1.0)
 
